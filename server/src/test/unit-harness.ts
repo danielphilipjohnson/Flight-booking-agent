@@ -115,5 +115,17 @@ ok(map.computed.cheapest_aisle?.seat_no === "3D", "cheapest aisle picked among a
 ok(map.seats[0]!.seat_no === "1A", "seats sorted by row then letter");
 const bizOnly = buildSeatMap({ flight: mapFlight, seatRows: mapRows.filter((r) => r.class === "business"), cabin: "business" });
 ok(bizOnly.seats.length === 1 && bizOnly.cabin === "business" && bizOnly.computed.available === 0 && bizOnly.computed.min_price === null, "cabin filter narrows the map; sold-out cabin -> null picks");
+const badHold = buildSeatMap({
+  flight: mapFlight,
+  seatRows: [{ seat_no: "3A", class: "economy", price: "70.00", fare_brand: "standard", status: "held", hold_expires_at: "not-a-date" }],
+  cabin: null,
+});
+ok(badHold.seats[0]!.hold_expires_at === undefined, "malformed hold_expires_at is omitted instead of throwing (#47)");
+const dateHold = buildSeatMap({
+  flight: mapFlight,
+  seatRows: [{ seat_no: "3A", class: "economy", price: "70.00", fare_brand: "standard", status: "held", hold_expires_at: new Date("2026-11-27T13:00:00.000Z") }],
+  cabin: null,
+});
+ok(dateHold.seats[0]!.hold_expires_at === "2026-11-27T13:00:00.000Z", "Date hold_expires_at normalizes to ISO");
 
 console.log(`\nall ${passed} unit checks passed`);

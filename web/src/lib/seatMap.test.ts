@@ -74,6 +74,11 @@ test("parseSeatMapPayload rejects malformed payloads", () => {
   assert.equal(parseSeatMapPayload({ ...card, seats: [{ seat_no: "3A", price: "cheap", status: "available", position: "middle" }] }), null, "non-numeric price rejected");
   assert.equal(parseSeatMapPayload({ ...card, seats: [{ seat_no: "3A", price: 1, status: "maybe", position: "middle" }] }), null, "unknown status rejected");
   assert.equal(parseSeatMapPayload({ ...card, letters: "ABCDEF" }), null, "letters must be an array");
+  assert.equal(parseSeatMapPayload({ ...card, rows: ["x", 12] }), null, "non-numeric row bounds rejected (#47)");
+  assert.equal(parseSeatMapPayload({ ...card, rows: [12, 1] }), null, "swapped row bounds rejected (#47)");
+  assert.equal(parseSeatMapPayload({ ...card, rows: [1, Number.NaN] }), null, "NaN row bound rejected (#47)");
+  const stringRows = parseSeatMapPayload({ ...card, rows: ["1", "3"] });
+  assert.ok(stringRows && stringRows.rows[0] === 1 && stringRows.rows[1] === 3, "numeric-string row bounds coerce to numbers");
 });
 
 test("parseSeatMapPayload fills computed defaults when missing", () => {

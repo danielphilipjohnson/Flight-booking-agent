@@ -91,6 +91,9 @@ export function parseSeatMapPayload(payload: unknown): SeatMapCard | null {
   if (typeof p.departs_at !== "string" || typeof p.date !== "string") return null;
   if (!Array.isArray(p.letters) || p.letters.some((l) => typeof l !== "string")) return null;
   if (!Array.isArray(p.rows) || p.rows.length !== 2) return null;
+  const rowMin = Number(p.rows[0]);
+  const rowMax = Number(p.rows[1]);
+  if (!Number.isFinite(rowMin) || !Number.isFinite(rowMax) || rowMin > rowMax) return null;
   if (!Array.isArray(p.seats)) return null;
   const seats: SeatMapSeat[] = [];
   for (const raw of p.seats) {
@@ -128,7 +131,7 @@ export function parseSeatMapPayload(payload: unknown): SeatMapCard | null {
     cabin: typeof p.cabin === "string" ? p.cabin : null,
     currency: typeof p.currency === "string" ? p.currency : "EUR",
     letters: p.letters as string[],
-    rows: [Number(p.rows[0]), Number(p.rows[1])] as [number, number],
+    rows: [rowMin, rowMax],
     seats,
     computed: {
       available: typeof c.available === "number" ? c.available : seats.filter((s) => s.status === "available").length,
