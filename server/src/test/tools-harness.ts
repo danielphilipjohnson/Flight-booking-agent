@@ -133,6 +133,51 @@ ok(
 const biz = (await byName("list_available_seats").run({ flight_id: selloutId, class: "business" } as never, ctx)) as typeof seats;
 ok(biz.available_seats.length === 0, "class filter: sellout business cabin is full");
 
+console.log("\n# get_seat_map (structured card payload)");
+const seatMap = (await byName("get_seat_map").run({ flight_id: selloutId } as never, ctx)) as {
+  kind: string;
+  flight_id: string;
+  flight_no: string;
+  origin: string;
+  destination: string;
+  date: string;
+  currency: string;
+  cabin: string | null;
+  letters: string[];
+  rows: [number, number];
+  seats: { seat_no: string; status: string; position: string; price: number; class: string }[];
+  computed: {
+    available: number;
+    min_price: number | null;
+    cheapest_overall: { seat_no: string; price: number } | null;
+    cheapest_window: { seat_no: string; price: number } | null;
+    cheapest_aisle: { seat_no: string; price: number } | null;
+  };
+};
+ok(seatMap.kind === "seat_map" && seatMap.flight_no === data.selloutFlightNo, "payload is a seat_map for the requested flight");
+ok(seatMap.seats.length === 72, "map keeps all 72 seats (12 rows x A-F), not just available ones");
+ok(seatMap.letters.join("") === "ABCDEF" && seatMap.rows[0] === 1 && seatMap.rows[1] === 12, "grid bounds are rows 1-12, letters A-F");
+ok(seatMap.seats.filter((s) => s.status === "available").map((s) => s.seat_no).sort().join(",") === "12C,12F,7D", "available seats match list_available_seats");
+ok(seatMap.seats.some((s) => s.status === "booked"), "booked seats stay in the map (UI renders ✕)");
+ok(seatMap.seats.every((s) => ["window", "aisle", "middle"].includes(s.position)), "every seat carries a position");
+ok(seatMap.seats.find((s) => s.seat_no === "7D")!.position === "aisle" && seatMap.seats.find((s) => s.seat_no === "12C")!.position === "aisle", "C/D seats are aisle");
+ok(seatMap.seats.find((s) => s.seat_no === "1A")!.position === "window", "A seats are window");
+ok(seatMap.computed.available === 3, "computed.available counts available seats");
+const availPrices = seatMap.seats.filter((s) => s.status === "available").map((s) => s.price);
+ok(seatMap.computed.min_price === Math.min(...availPrices), "computed.min_price is the cheapest available price");
+ok(seatMap.computed.cheapest_overall !== null && seatMap.computed.cheapest_overall.price === seatMap.computed.min_price, "cheapest_overall matches min_price");
+ok(seatMap.computed.cheapest_window === null || ["A", "F"].includes(seatMap.computed.cheapest_window.seat_no.slice(-1)), "cheapest_window is a window seat or null");
+ok(
+  seatMap.computed.cheapest_aisle === null ||
+    seatMap.seats.find((s) => s.seat_no === seatMap.computed.cheapest_aisle!.seat_no)!.position === "aisle",
+  "cheapest_aisle is an aisle seat or null",
+);
+const bizMap = (await byName("get_seat_map").run({ flight_id: selloutId, class: "business" } as never, ctx)) as typeof seatMap;
+ok(bizMap.cabin === "business" && bizMap.seats.length === 12 && bizMap.seats.every((s) => s.class === "business"), "class filter returns one cabin only");
+ok(bizMap.computed.available === 0 && bizMap.computed.cheapest_overall === null, "sold-out cabin -> zero available, null picks");
+const missingMap = (await byName("get_seat_map").run({ flight_id: uuidFor("nope") } as never, ctx)) as { error: string };
+ok(typeof missingMap.error === "string" && missingMap.error.includes("no flight"), "unknown flight_id -> clean error, no payload");
+
 console.log("\n# list_my_bookings (session-scoped)");
 const avaBookings = (await byName("list_my_bookings").run({} as never, { userRef: "ava" })) as { bookings: { seat_no: string; flight_no: string; status: string }[] };
 ok(avaBookings.bookings.length === 1 && avaBookings.bookings[0]!.seat_no === "4A", "ava sees exactly 1 active booking (cancelled excluded), seat 4A");

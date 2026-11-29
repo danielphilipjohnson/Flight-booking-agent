@@ -610,3 +610,100 @@ main.chat footer {
 main.chat footer input {
   flex: 1;
 }
+
+/* Seat-map card (docs/SEAT_MAP_UX.md Phase 1: summary + collapsible map) */
+.seatmap {
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #2a3547;
+  border-radius: 10px;
+  background: #0f1622;
+  font-size: 0.85rem;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.seatmap-head {
+  color: #8b93a5;
+  font-size: 0.78rem;
+  margin-bottom: 0.25rem;
+}
+
+.seatmap-summary {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.seatmap-picks {
+  list-style: none;
+  margin: 0 0 0.35rem;
+  padding: 0;
+  color: #c8d0de;
+  font-size: 0.8rem;
+}
+
+.seatmap-picks li {
+  padding: 0.05rem 0;
+}
+
+.seatmap-toggle {
+  font-size: 0.8rem;
+  padding: 0.25rem 0.6rem;
+}
+
+.seatmap-body {
+  margin-top: 0.5rem;
+}
+
+.seatmap-cabin {
+  margin: 0.4rem 0 0.25rem;
+  font-size: 0.78rem;
+  color: #8b93a5;
+  text-transform: capitalize;
+}
+
+.seatmap-grid {
+  border-collapse: collapse;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.seatmap-grid th,
+.seatmap-grid td {
+  padding: 0.15rem 0.3rem;
+  text-align: center;
+  min-width: 2.6rem;
+}
+
+.seatmap-grid .row-no {
+  color: #8b93a5;
+  min-width: 1.6rem;
+  font-weight: 600;
+}
+
+.seatmap-grid .aisle {
+  min-width: 0.9rem;
+  padding: 0;
+  border-left: 1px dashed #2a3547;
+}
+
+.seatmap-grid .seat {
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.seatmap-grid .seat.available {
+  background: #16302b;
+  color: #a7f3d0;
+}
+
+.seatmap-grid .seat.taken,
+.seatmap-grid .seat.gap {
+  color: #5b6472;
+}
+
+.seatmap-legend {
+  margin: 0.4rem 0 0;
+  color: #8b93a5;
+  font-size: 0.72rem;
+}

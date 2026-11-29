@@ -13,6 +13,12 @@ export interface ToolDef {
   description: string;
   schema: z.ZodTypeAny;
   requiresConfirmation?: boolean;
+  /**
+   * When true, a successful object result is attached as `payload` to the
+   * `tool` stream event so the UI can render a structured card from it
+   * (e.g. get_seat_map) instead of relying on model-typed prose.
+   */
+  returnsCard?: boolean;
   run: (args: never, ctx: ToolContext) => Promise<unknown>;
   toOllamaSchema: () => OllamaToolSchema;
 }
@@ -93,6 +99,11 @@ export const getFlightDetailsInput = z.object({
 export const listAvailableSeatsInput = z.object({
   flight_id: z.string().uuid(),
   class: z.enum(["economy", "business"]).optional(),
+});
+
+export const getSeatMapInput = z.object({
+  flight_id: z.string().uuid(),
+  class: z.enum(["economy", "business"]).optional().describe("Restrict the map to one cabin"),
 });
 
 export const listMyBookingsInput = z.object({});

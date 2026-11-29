@@ -50,6 +50,14 @@ export function summarizeResult(name: string, result: unknown): string {
     if (Array.isArray(r.available_seats)) return `${name}: ${r.available_seats.length} seats`;
     if (Array.isArray(r.bookings)) return `${name}: ${r.bookings.length} bookings`;
     if (Array.isArray(r.seat_summary)) return `${name}: summary ok`;
+    if (r.kind === "seat_map" && Array.isArray(r.seats)) {
+      const computed = r.computed as { available?: number; min_price?: number | null } | undefined;
+      const available = Number(computed?.available ?? 0);
+      const min = computed?.min_price;
+      return min === null || min === undefined
+        ? `${name}: ${available} seats available`
+        : `${name}: ${available} seats available, from €${min.toFixed(2)}`;
+    }
   }
   return `${name}: done`;
 }

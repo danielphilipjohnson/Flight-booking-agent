@@ -10,7 +10,33 @@ import {
   type ChatState,
 } from "./chatReducer.ts";
 import type { ChatMessage, PendingConfirmation, ToolChip } from "./chatStream.ts";
+import type { SeatMapCard } from "./seatMap.ts";
 import type { User } from "./api.ts";
+
+const seatCard: SeatMapCard = {
+  kind: "seat_map",
+  flight_id: "f1",
+  flight_no: "FF104",
+  origin: "LHR",
+  destination: "LIS",
+  date: "2026-11-27",
+  departs_at: "2026-11-27T09:40:00.000Z",
+  airline: { code: "FF", name: "FlyFast" },
+  cabin: null,
+  currency: "EUR",
+  letters: ["A", "B", "C", "D", "E", "F"],
+  rows: [1, 2],
+  seats: [
+    { seat_no: "1A", class: "business", price: 296.44, fare_brand: "flex", status: "available", position: "window" },
+  ],
+  computed: {
+    available: 1,
+    min_price: 296.44,
+    cheapest_overall: { seat_no: "1A", price: 296.44, position: "window" },
+    cheapest_window: { seat_no: "1A", price: 296.44, position: "window" },
+    cheapest_aisle: null,
+  },
+};
 
 const ava: User = { user_ref: "ava", display_name: "Ava" };
 const pending: PendingConfirmation = {
@@ -146,6 +172,30 @@ test("token and tool events accumulate on the trailing assistant message", () =>
   assert.deepEqual(s.messages[1]!.toolTrace, [chip]);
   assert.equal(waitingForFirstToken(s), false);
   assert.equal(streamHasStarted(s), true);
+});
+
+test("tool action with a card attaches it to the trailing assistant message", () => {
+  let s = streamingState();
+  s = chatReducer(s, { type: "tool", chip, card: seatCard });
+  assert.equal(s.messages[1]!.card?.flight_no, "FF104");
+  assert.equal(s.messages[1]!.toolTrace!.length, 1, "chip still recorded");
+  // without a card, no card field appears
+  const plain = chatReducer(streamingState(), { type: "tool", chip });
+  assert.equal(plain.messages[1]!.card, undefined);
+});
+
+test("done preserves the card on the finalized assistant message", () => {
+  let s = streamingState();
+  s = chatReducer(s, { type: "tool", chip, card: seatCard });
+  s = chatReducer(s, {
+    type: "done",
+    reply: "Here is the map.",
+    toolTrace: [chip],
+    pendingConfirmation: null,
+  });
+  assert.equal(s.stage, "idle");
+  assert.equal(s.messages[1]!.content, "Here is the map.");
+  assert.equal(s.messages[1]!.card?.flight_no, "FF104", "card survives finalization");
 });
 
 test("confirm_received moves to awaiting_confirmation carrying the pending write", () => {

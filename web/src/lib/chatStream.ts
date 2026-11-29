@@ -1,3 +1,5 @@
+import { seatMapCardFromToolContent, type SeatMapCard } from "./seatMap.ts";
+
 export interface ToolChip {
   name: string;
   status: string;
@@ -15,6 +17,8 @@ export interface ChatMessage {
   /** Outgoing-message receipt: one tick when sent, two when delivered. */
   status?: DeliveryStatus;
   toolTrace?: ToolChip[];
+  /** Structured card payload (e.g. seat map) rendered under the bubble. */
+  card?: SeatMapCard;
 }
 
 export function formatMessageTime(ts?: string): string {
@@ -42,7 +46,7 @@ export interface PendingConfirmation {
 export type ChatStreamEvent =
   | { type: "typing" }
   | { type: "token"; text: string }
-  | { type: "tool"; name: string; status: string; summary: string }
+  | { type: "tool"; name: string; status: string; summary: string; payload?: unknown }
   | { type: "confirm"; pending: PendingConfirmation }
   | {
       type: "done";
@@ -132,6 +136,7 @@ export async function streamChatTurn(
         name: parsed.name as unknown as string,
         status: parsed.status as unknown as string,
         summary: parsed.summary as unknown as string,
+        ...("payload" in parsed ? { payload: parsed.payload } : {}),
       });
     } else if (event === "confirm") {
       onEvent({ type: "confirm", pending: parsed.pending as unknown as PendingConfirmation });
@@ -225,6 +230,17 @@ export function appendToolChip(messages: ChatMessage[], chip: ToolChip): ChatMes
   );
 }
 
+/** Attach a structured card payload to the trailing assistant message. */
+export function attachCardToLastAssistant(
+  messages: ChatMessage[],
+  card: SeatMapCard,
+): ChatMessage[] {
+  if (messages.length === 0) return messages;
+  return messages.map((m, i) =>
+    i === messages.length - 1 && m.role === "assistant" ? { ...m, card } : m,
+  );
+}
+
 export function finalizeLastAssistant(
   messages: ChatMessage[],
   reply: string,
@@ -296,6 +312,9 @@ export function fromStoredMessages(stored: StoredMessage[]): ChatMessage[] {
           ...(last.toolTrace ?? []),
           { name: m.name ?? "tool", status: isError ? "error" : "ok", summary },
         ];
+        // A persisted card payload (e.g. get_seat_map) re-renders on reopen.
+        const card = seatMapCardFromToolContent(m.content);
+        if (card) last.card = card;
       }
     }
   }
@@ -306,6 +325,8 @@ export function fromStoredMessages(stored: StoredMessage[]): ChatMessage[] {
       const next = out[i + 1];
       if (next && next.role === "assistant") {
         next.toolTrace = [...(m.toolTrace ?? []), ...(next.toolTrace ?? [])];
+        // Card payloads recorded on the placeholder move to the real reply.
+        if (m.card && !next.card) next.card = m.card;
       }
       continue;
     }

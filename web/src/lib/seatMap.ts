@@ -1,0 +1,208 @@
+/**
+ * Pure helpers for the seat-map chat card (docs/SEAT_MAP_UX.md). The server
+ * sends a structured `seat_map` payload on the SSE `tool` event; the UI
+ * derives every view (summary, grid, cabin sections) from it client-side.
+ */
+
+export type SeatMapStatus = "available" | "held" | "booked";
+export type SeatMapPosition = "window" | "aisle" | "middle";
+
+export interface SeatMapSeat {
+  seat_no: string;
+  class: string;
+  price: number;
+  fare_brand: string;
+  status: SeatMapStatus;
+  position: SeatMapPosition;
+  hold_expires_at?: string;
+}
+
+export interface SeatMapPick {
+  seat_no: string;
+  price: number;
+  position: SeatMapPosition;
+}
+
+export interface SeatMapCard {
+  kind: "seat_map";
+  flight_id: string;
+  flight_no: string;
+  origin: string;
+  destination: string;
+  date: string;
+  departs_at: string;
+  airline: { code: string; name: string };
+  cabin: string | null;
+  currency: string;
+  letters: string[];
+  rows: [number, number];
+  seats: SeatMapSeat[];
+  computed: {
+    available: number;
+    min_price: number | null;
+    cheapest_overall: SeatMapPick | null;
+    cheapest_window: SeatMapPick | null;
+    cheapest_aisle: SeatMapPick | null;
+  };
+}
+
+const CURRENCY_SYMBOLS: Record<string, string> = { EUR: "€" };
+
+/** `€68.54` — always two decimals, symbol from the payload currency. */
+export function formatPrice(amount: number, currency = "EUR"): string {
+  const symbol = CURRENCY_SYMBOLS[currency] ?? `${currency} `;
+  return `${symbol}${amount.toFixed(2)}`;
+}
+
+/** "Fri 27 Nov" from an ISO timestamp (UTC, matching the server's dates). */
+export function formatCardDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+const SEAT_NO = /^(\d+)([A-F])$/;
+const STATUSES: SeatMapStatus[] = ["available", "held", "booked"];
+const POSITIONS: SeatMapPosition[] = ["window", "aisle", "middle"];
+
+function isPick(value: unknown): value is SeatMapPick {
+  if (!value || typeof value !== "object") return false;
+  const p = value as Record<string, unknown>;
+  return (
+    typeof p.seat_no === "string" &&
+    typeof p.price === "number" &&
+    typeof p.position === "string" &&
+    POSITIONS.includes(p.position as SeatMapPosition)
+  );
+}
+
+/** Validate + normalize an untrusted SSE payload into a renderable card. */
+export function parseSeatMapPayload(payload: unknown): SeatMapCard | null {
+  if (!payload || typeof payload !== "object") return null;
+  const p = payload as Record<string, unknown>;
+  if (p.kind !== "seat_map") return null;
+  if (typeof p.flight_id !== "string" || typeof p.flight_no !== "string") return null;
+  if (typeof p.origin !== "string" || typeof p.destination !== "string") return null;
+  if (typeof p.departs_at !== "string" || typeof p.date !== "string") return null;
+  if (!Array.isArray(p.letters) || p.letters.some((l) => typeof l !== "string")) return null;
+  if (!Array.isArray(p.rows) || p.rows.length !== 2) return null;
+  if (!Array.isArray(p.seats)) return null;
+  const seats: SeatMapSeat[] = [];
+  for (const raw of p.seats) {
+    if (!raw || typeof raw !== "object") return null;
+    const s = raw as Record<string, unknown>;
+    if (typeof s.seat_no !== "string" || !SEAT_NO.test(s.seat_no)) return null;
+    if (typeof s.price !== "number" || !Number.isFinite(s.price)) return null;
+    if (typeof s.status !== "string" || !STATUSES.includes(s.status as SeatMapStatus)) return null;
+    if (typeof s.position !== "string" || !POSITIONS.includes(s.position as SeatMapPosition)) return null;
+    seats.push({
+      seat_no: s.seat_no,
+      class: typeof s.class === "string" ? s.class : "economy",
+      price: s.price,
+      fare_brand: typeof s.fare_brand === "string" ? s.fare_brand : "",
+      status: s.status as SeatMapStatus,
+      position: s.position as SeatMapPosition,
+      ...(typeof s.hold_expires_at === "string" ? { hold_expires_at: s.hold_expires_at } : {}),
+    });
+  }
+  const c = (p.computed ?? {}) as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const pick = (v: unknown) => (isPick(v) ? v : null);
+  return {
+    kind: "seat_map",
+    flight_id: p.flight_id,
+    flight_no: p.flight_no,
+    origin: p.origin,
+    destination: p.destination,
+    date: p.date,
+    departs_at: p.departs_at,
+    airline: {
+      code: typeof (p.airline as Record<string, unknown> | undefined)?.code === "string" ? (p.airline as { code: string }).code : "",
+      name: typeof (p.airline as Record<string, unknown> | undefined)?.name === "string" ? (p.airline as { name: string }).name : "",
+    },
+    cabin: typeof p.cabin === "string" ? p.cabin : null,
+    currency: typeof p.currency === "string" ? p.currency : "EUR",
+    letters: p.letters as string[],
+    rows: [Number(p.rows[0]), Number(p.rows[1])] as [number, number],
+    seats,
+    computed: {
+      available: typeof c.available === "number" ? c.available : seats.filter((s) => s.status === "available").length,
+      min_price: num(c.min_price),
+      cheapest_overall: pick(c.cheapest_overall),
+      cheapest_window: pick(c.cheapest_window),
+      cheapest_aisle: pick(c.cheapest_aisle),
+    },
+  };
+}
+
+/** Parse a persisted tool-message content string into a card, if it is one. */
+export function seatMapCardFromToolContent(content: string): SeatMapCard | null {
+  if (!content.includes('"seat_map"')) return null;
+  try {
+    return parseSeatMapPayload(JSON.parse(content));
+  } catch {
+    return null;
+  }
+}
+
+export interface SeatMapGridRow {
+  row: number;
+  /** One cell per letter; `null` = physically absent seat (rendered ✕). */
+  cells: (SeatMapSeat | null)[];
+}
+
+/**
+ * Full grid rows × letters with gaps preserved — rows are never collapsed,
+ * so a sold-out cell stays visible as ✕ in the right place.
+ */
+export function seatMapGrid(seats: SeatMapSeat[], letters: string[], rows: [number, number]): SeatMapGridRow[] {
+  const byNo = new Map(seats.map((s) => [s.seat_no, s]));
+  const out: SeatMapGridRow[] = [];
+  for (let row = rows[0]; row <= rows[1]; row += 1) {
+    out.push({
+      row,
+      cells: letters.map((letter) => byNo.get(`${row}${letter}`) ?? null),
+    });
+  }
+  return out;
+}
+
+export interface CabinSection {
+  cabin: string;
+  letters: string[];
+  rows: [number, number];
+  grid: SeatMapGridRow[];
+}
+
+/** Group the map by cabin so business and economy never share a section. */
+export function cabinSections(card: SeatMapCard): CabinSection[] {
+  const byCabin = new Map<string, SeatMapSeat[]>();
+  for (const seat of card.seats) {
+    const list = byCabin.get(seat.class) ?? [];
+    list.push(seat);
+    byCabin.set(seat.class, list);
+  }
+  const order = [...byCabin.keys()].sort((a, b) => (a === "business" ? -1 : b === "business" ? 1 : a.localeCompare(b)));
+  return order.map((cabin) => {
+    const seats = byCabin.get(cabin)!;
+    const letters = [...new Set(seats.map((s) => s.seat_no.replace(/^\d+/, "")))].sort();
+    const rowNums = seats.map((s) => Number(s.seat_no.replace(/[A-F]$/, "")));
+    return {
+      cabin,
+      letters,
+      rows: [Math.min(...rowNums), Math.max(...rowNums)] as [number, number],
+      grid: seatMapGrid(seats, letters, [Math.min(...rowNums), Math.max(...rowNums)]),
+    };
+  });
+}
+
+/** Index of the aisle gap: the spacer goes after column C (between C and D). */
+export function aisleGapAfter(letters: string[]): number {
+  const idx = letters.indexOf("C");
+  return idx >= 0 ? idx : Math.floor(letters.length / 2) - 1;
+}

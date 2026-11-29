@@ -164,7 +164,7 @@ run the same invariants and randomized conversations against the real stack.
 | `POST /api/conversations` | `{user_ref}` → creates a new empty conversation, returns `{sessionId}` |
 | `POST /api/chat` | `{sessionId, message}` → runs the agent loop, returns `{reply, toolTrace, pendingConfirmation, stats}`; every turn `$push`-ed to Mongo |
 | `GET /api/sessions/:id` | Conversation metadata + history from Mongo |
-| `POST /api/chat/stream` | SSE twin of `/api/chat`: `typing` / `token` / `tool` / `confirm` / `done` / `error` events; client disconnect aborts the Ollama call |
+| `POST /api/chat/stream` | SSE twin of `/api/chat`: `typing` / `token` / `tool` / `confirm` / `done` / `error` events; client disconnect aborts the Ollama call. `tool` events for card-returning tools (e.g. `get_seat_map`) also carry a structured `payload` the UI renders as a card |
 | `POST /api/tools/:name/confirm` | `{sessionId, args}` → executes a confirm-gated write tool in a transaction, persists the trace to Mongo |
 
 Agent errors and warnings are appended as JSON lines to `logs/agent-errors.log`
@@ -178,6 +178,7 @@ Agent errors and warnings are appended as JSON lines to `logs/agent-errors.log`
 | `find_first_available_flight` | `month?` (`YYYY-MM`) or `from_date`/`to_date`, `origin?`/`destination?` (omit both for every route), `class?` | First flight in the range with an available seat, plus times, base price, on-time pct, seat count, min price, and sample seats |
 | `get_flight_details` | `flight_id` | airline, on-time pct, times, base price, `seat_summary` per class/status, per-class `fare_rules` (brand, bags, refundability, change fee) |
 | `list_available_seats` | `flight_id`, `class?` | `{ available_seats: [{ seat_no, class, fare_brand, price }] }` |
+| `get_seat_map` | `flight_id`, `class?` | Structured seat-map card payload: every seat with `status` (available/held/booked), `position` (window/aisle/middle), `price`, `fare_brand`, `hold_expires_at?`, plus `letters`/`rows` grid bounds and `computed` cheapest overall/window/aisle picks. Streamed to the UI as the `payload` of the SSE `tool` event and persisted in history, so the web renders a seat-map card (see docs/SEAT_MAP_UX.md) |
 | `search_flexible_prices` | `origin`, `destination`, `from_date`, `days?` (≤14), `class?` | Per-day cheapest prices + `cheapest_day` |
 | `search_anywhere` | `origin`, `from_date?`, `days?`, `max_price?` | Up to 10 destinations, cheapest-economy order |
 | `search_inspiration` | `origin`, `theme`, `from_date?`, `days?`, `max_price?` | Theme-matched destinations, price-ranked |
