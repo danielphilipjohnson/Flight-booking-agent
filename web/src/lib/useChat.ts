@@ -6,6 +6,7 @@ import {
   type ChatStreamEvent,
 } from "./chatStream.ts";
 import { chatReducer, initialChatState, type ChatState } from "./chatReducer.ts";
+import { parseSeatMapPayload } from "./seatMap.ts";
 import { clearUser, loadUser, saveUser, type StorageLike } from "./user.ts";
 
 export interface UseChatOptions {
@@ -89,12 +90,15 @@ export function useChat(options: UseChatOptions): UseChatResult {
               case "token":
                 dispatch({ type: "token", text: event.text });
                 break;
-              case "tool":
+              case "tool": {
+                const card = parseSeatMapPayload(event.payload);
                 dispatch({
                   type: "tool",
                   chip: { name: event.name, status: event.status, summary: event.summary },
+                  ...(card ? { card } : {}),
                 });
                 break;
+              }
               case "confirm":
                 dispatch({ type: "confirm_received", pending: event.pending });
                 break;

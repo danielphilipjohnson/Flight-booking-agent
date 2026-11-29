@@ -7,8 +7,10 @@ import {
   availableSeatsWithBrand,
   fareRuleSeatRows,
   seatAvailabilityRows,
+  seatMapRows,
   seatSummaryRows,
 } from "../db/queries/seats.ts";
+import { buildSeatMap } from "./seatMap.ts";
 import {
   allFlights as allFlightsRows,
   flightExists,
@@ -21,6 +23,7 @@ import {
   filterOffersInput,
   findFirstAvailableFlightInput,
   getFlightDetailsInput,
+  getSeatMapInput,
   listAvailableSeatsInput,
   listMyBookingsInput,
   searchAnywhereInput,
@@ -520,6 +523,37 @@ export function createFlightTools(db: Queryable): ToolDef[] {
       }),
   };
 
+  const getSeatMap: ToolDef = {
+    name: "get_seat_map",
+    description:
+      "Full seat map for one flight as a structured payload: every seat with status (available/held/booked), position (window/aisle/middle), price and fare brand, plus computed cheapest overall/window/aisle picks. The chat UI renders a seat-map card from this payload — call it when the user asks which seats are free, wants a seat map, or asks for a window/aisle seat, and never list seats or prices yourself. Optionally pass class to show one cabin.",
+    schema: getSeatMapInput,
+    returnsCard: true,
+    run: async (args, _ctx) => {
+      const parsed = getSeatMapInput.parse(args) as { flight_id: string; class?: "economy" | "business" };
+      const flight_id = parsed.flight_id;
+      await releaseExpiredHolds(db);
+      const flights = await flightWithAirline(db, flight_id);
+      if (flights.length === 0) return { error: `no flight with id ${flight_id}` };
+      let rows = await seatMapRows(db, flight_id);
+      if (parsed.class) rows = rows.filter((r) => r.class === parsed.class);
+      return buildSeatMap({ flight: flights[0]! as never, seatRows: rows, cabin: parsed.class ?? null });
+    },
+    toOllamaSchema: () =>
+      toolToOllamaSchema({
+        name: "get_seat_map",
+        description: getSeatMap.description,
+        parameters: {
+          type: "object",
+          properties: {
+            flight_id: { type: "string", format: "uuid" },
+            class: { type: "string", enum: ["economy", "business"], description: "Show only this cabin" },
+          },
+          required: ["flight_id"],
+        },
+      }),
+  };
+
   const searchFlexiblePrices: ToolDef = {
     name: "search_flexible_prices",
     description:
@@ -840,6 +874,7 @@ export function createFlightTools(db: Queryable): ToolDef[] {
     findFirstAvailableFlight,
     getFlightDetails,
     listAvailableSeats,
+    getSeatMap,
     searchFlexiblePrices,
     searchAnywhere,
     searchInspiration,

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Login from "./Login.tsx";
 import { Markdown } from "./Markdown.tsx";
+import SeatMapCard from "./SeatMapCard.tsx";
 import {
   canCompose,
   isBusy,
@@ -139,6 +140,7 @@ export default function Chat({
                     </span>
                   )}
                 </div>
+                {m.role === "assistant" && m.card && <SeatMapCard card={m.card} />}
                 <MessageMeta message={m} />
               </div>
               {m.toolTrace && m.toolTrace.length > 0 && (

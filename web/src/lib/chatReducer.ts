@@ -4,6 +4,7 @@ import {
   appendAssistantPlaceholder,
   appendTokenToLastAssistant,
   appendToolChip,
+  attachCardToLastAssistant,
   appendUserTurn,
   finalizeLastAssistant,
   markLastUserDelivered,
@@ -12,6 +13,7 @@ import {
   type PendingConfirmation,
   type ToolChip,
 } from "./chatStream.ts";
+import type { SeatMapCard } from "./seatMap.ts";
 
 export type HistoryState = "loading" | "ready" | "error";
 
@@ -46,7 +48,7 @@ export type ChatAction =
   | { type: "logout" }
   | { type: "send_started"; text: string }
   | { type: "token"; text: string }
-  | { type: "tool"; chip: ToolChip }
+  | { type: "tool"; chip: ToolChip; card?: SeatMapCard }
   | { type: "confirm_received"; pending: PendingConfirmation }
   | {
       type: "done";
@@ -189,8 +191,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "token":
       return { ...state, messages: appendTokenToLastAssistant(state.messages, action.text) };
 
-    case "tool":
-      return { ...state, messages: appendToolChip(state.messages, action.chip) };
+    case "tool": {
+      let messages = appendToolChip(state.messages, action.chip);
+      if (action.card) messages = attachCardToLastAssistant(messages, action.card);
+      return { ...state, messages };
+    }
 
     case "confirm_received":
       return {

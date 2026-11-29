@@ -1,6 +1,10 @@
 # Seat map & price display — design sketch
 
-Status: **idea exploration** — no implementation yet.
+Status: **Phase 1 shipped** — structured `get_seat_map` payload streamed over
+SSE and persisted in history, rendered as a summary block + collapsible map
+with ✕ gaps (`web/src/components/SeatMapCard.tsx`). Phases 2–5 below remain
+open (heatmap, cheapest-first toggle, selection/hold, structured history is
+already in place via the payload).
 
 ## The problem
 

@@ -5,6 +5,7 @@ import {
   appendAssistantPlaceholder,
   appendTokenToLastAssistant,
   appendToolChip,
+  attachCardToLastAssistant,
   appendUserTurn,
   createSseParser,
   finalizeLastAssistant,
@@ -17,6 +18,37 @@ import {
   type ChatStreamEvent,
   type SseFrame,
 } from "./chatStream.ts";
+import { parseSeatMapPayload, type SeatMapCard } from "./seatMap.ts";
+
+function sampleSeatMapCard(): SeatMapCard {
+  const parsed = parseSeatMapPayload({
+    kind: "seat_map",
+    flight_id: "f1",
+    flight_no: "FF104",
+    origin: "LHR",
+    destination: "LIS",
+    date: "2026-11-27",
+    departs_at: "2026-11-27T09:40:00.000Z",
+    airline: { code: "FF", name: "FlyFast" },
+    cabin: null,
+    currency: "EUR",
+    letters: ["A", "B", "C", "D", "E", "F"],
+    rows: [1, 2],
+    seats: [
+      { seat_no: "1A", class: "business", price: 296.44, fare_brand: "flex", status: "available", position: "window" },
+      { seat_no: "2A", class: "economy", price: 70.25, fare_brand: "standard", status: "booked", position: "window" },
+    ],
+    computed: {
+      available: 1,
+      min_price: 296.44,
+      cheapest_overall: { seat_no: "1A", price: 296.44, position: "window" },
+      cheapest_window: { seat_no: "1A", price: 296.44, position: "window" },
+      cheapest_aisle: null,
+    },
+  });
+  assert.ok(parsed);
+  return parsed;
+}
 
 test("SSE parser handles events split across chunk boundaries", () => {
   const frames: SseFrame[] = [];
@@ -165,6 +197,61 @@ test("markLastUserDelivered only touches the newest outgoing message", () => {
   assert.equal(updated[0]!.status, "delivered");
   assert.equal(updated[2]!.status, "delivered");
   assert.equal(messages[2]!.status, "sent", "input is not mutated");
+});
+
+test("streamChatTurn forwards the tool event payload (seat-map card)", async () => {
+  const card = sampleSeatMapCard();
+  const sse =
+    'event: tool\ndata: {"name":"get_seat_map","status":"ok","summary":"1 seats available","payload":' +
+    JSON.stringify(card) +
+    '}\n\n' +
+    'event: done\ndata: {"reply":"map above","toolTrace":[],"pendingConfirmation":null}\n\n';
+  const fetchImpl = (async () => new Response(sse, { status: 200 })) as typeof fetch;
+  const events: ChatStreamEvent[] = [];
+  await streamChatTurn({ sessionId: "s1", message: "seats?", fetchImpl }, (e) => events.push(e));
+  const tool = events.find((e) => e.type === "tool") as Extract<ChatStreamEvent, { type: "tool" }>;
+  assert.equal(tool.name, "get_seat_map");
+  assert.equal(parseSeatMapPayload(tool.payload)?.flight_no, "FF104");
+});
+
+test("attachCardToLastAssistant sets the card on the trailing assistant only", () => {
+  const card = sampleSeatMapCard();
+  let messages: ChatMessage[] = [];
+  messages = appendUserTurn(messages, "seats on FF104?");
+  messages = appendAssistantPlaceholder(messages);
+  const placeholder = messages[1]!;
+  assert.equal(placeholder.card, undefined);
+  messages = attachCardToLastAssistant(messages, card);
+  assert.equal(messages[1]!.card?.flight_no, "FF104");
+  assert.ok(messages[0]!.card === undefined);
+  // a user message at the end -> no-op, card is not lost onto a user bubble
+  const withUser = attachCardToLastAssistant(appendUserTurn(messages, "hi"), card);
+  assert.equal(withUser[withUser.length - 1]!.card, undefined);
+  assert.equal(withUser[1]!.card?.flight_no, "FF104", "earlier card preserved");
+  assert.deepEqual(attachCardToLastAssistant([], card), []);
+});
+
+test("fromStoredMessages re-attaches a persisted seat-map card to its assistant turn", () => {
+  const card = sampleSeatMapCard();
+  const stored = [
+    { role: "user", content: "seat map for FF104?", ts: "2026-11-27T09:00:00Z" },
+    { role: "assistant", content: "", tool_calls: [{ id: "c1" }], ts: "2026-11-27T09:00:01Z" },
+    { role: "tool", tool_call_id: "c1", name: "get_seat_map", content: JSON.stringify(card), ts: "2026-11-27T09:00:02Z" },
+    { role: "assistant", content: "Here is the map.", ts: "2026-11-27T09:00:03Z" },
+  ];
+  const messages = fromStoredMessages(stored);
+  assert.equal(messages.length, 2);
+  const withCard = messages.find((m) => m.card);
+  assert.ok(withCard, "card re-attached from history");
+  assert.equal(withCard!.card?.flight_no, "FF104");
+  assert.equal(withCard!.toolTrace?.[0]?.name, "get_seat_map", "chip still recorded alongside the card");
+  // non-card tool rows do not produce cards
+  const plain = fromStoredMessages([
+    { role: "assistant", content: "", tool_calls: [{ id: "c2" }], ts: "2026-11-27T09:00:01Z" },
+    { role: "tool", tool_call_id: "c2", name: "search_flights", content: '{"results":[{"flight_id":"x"}]}', ts: "2026-11-27T09:00:02Z" },
+    { role: "assistant", content: "3 flights.", ts: "2026-11-27T09:00:03Z" },
+  ]);
+  assert.equal(plain.every((m) => !m.card), true);
 });
 
 test("updaters are safe on edge cases", () => {

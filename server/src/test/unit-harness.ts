@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { resolveAirports, type AirportRowLite } from "../agent/airports.ts";
 import { addDays, dateWindow, hhmmUtc, isoDay, parseHhmm, parseIsoDate } from "../agent/dates.ts";
 import { createFlightTools } from "../tools/flights.ts";
-import { searchFlightsInput, searchFlexiblePricesInput, searchAnywhereInput, searchInspirationInput, filterOffersInput, getFlightDetailsInput } from "../tools/schemas.ts";
+import { buildSeatMap, seatLetter, seatPosition, seatRow } from "../tools/seatMap.ts";
+import { searchFlightsInput, searchFlexiblePricesInput, searchAnywhereInput, searchInspirationInput, filterOffersInput, getFlightDetailsInput, getSeatMapInput } from "../tools/schemas.ts";
 import type { ToolDef } from "../tools/schemas.ts";
 
 let passed = 0;
@@ -45,15 +46,17 @@ ok((window7.end.getTime() - window7.start.getTime()) / 86_400_000 === 7, "window
 console.log("\n# tool schemas");
 const stubDb = { query: async () => ({ rows: [] }) } as never;
 const tools: ToolDef[] = createFlightTools(stubDb);
-ok(tools.length === 9, "nine flight tools registered");
+ok(tools.length === 10, "ten flight tools registered");
 const byName = new Map(tools.map((t) => [t.name, t]));
 ok(
-  ["search_flights", "find_first_available_flight", "get_flight_details", "list_available_seats", "search_flexible_prices", "search_anywhere", "search_inspiration", "filter_offers", "list_my_bookings"].every(
+  ["search_flights", "find_first_available_flight", "get_flight_details", "list_available_seats", "get_seat_map", "search_flexible_prices", "search_anywhere", "search_inspiration", "filter_offers", "list_my_bookings"].every(
     (n) => byName.has(n),
   ),
   "tool names cover the funnel-top feature set",
 );
 ok(byName.get("list_my_bookings")!.toOllamaSchema().function.name === "list_my_bookings", "ollama schemas carry tool names");
+ok(byName.get("get_seat_map")!.returnsCard === true, "get_seat_map is flagged returnsCard so its payload streams to the UI");
+ok(!byName.get("search_flights")!.returnsCard, "plain tools do not stream payloads");
 
 const search = byName.get("search_flights")!.schema.safeParse({ origin: "London", destination: "Lisbon", date: "2026-12-01" });
 ok(search.success, "search_flights accepts a one-way search");
@@ -72,5 +75,45 @@ ok(filterOffersInput.safeParse({}).success, "filter_offers accepts empty filters
 ok(!filterOffersInput.safeParse({ depart_after: "25:00" }).success, "filter_offers rejects invalid times");
 ok(filterOffersInput.safeParse({ leg: "return" }).success, "filter_offers accepts leg: return");
 ok(!filterOffersInput.safeParse({ leg: "both" }).success, "filter_offers rejects unknown legs");
+ok(getSeatMapInput.safeParse({ flight_id: "not-a-uuid" }).success === false, "get_seat_map rejects non-uuid ids");
+ok(getSeatMapInput.safeParse({ flight_id: "5f0d2c3e-1a2b-4c3d-8e4f-5a6b7c8d9e0f", class: "economy" }).success, "get_seat_map accepts class filter");
+
+console.log("\n# seat map payload builder");
+ok(seatPosition("A") === "window" && seatPosition("F") === "window", "A/F are windows");
+ok(seatPosition("C") === "aisle" && seatPosition("D") === "aisle", "C/D are aisle");
+ok(seatPosition("B") === "middle" && seatPosition("E") === "middle", "B/E are middle");
+ok(seatRow("12F") === 12 && seatLetter("12F") === "F", "seat_no splits into row + letter");
+const mapFlight = {
+  id: "f1",
+  flight_no: "FF104",
+  origin: "LHR",
+  destination: "LIS",
+  departs_at: "2026-11-27T09:40:00.000Z",
+  airline_code: "FF",
+  airline_name: "FlyFast",
+};
+const mapRows = [
+  { seat_no: "1A", class: "business", price: "296.44", fare_brand: "flex", status: "booked" },
+  { seat_no: "3A", class: "economy", price: "79.88", fare_brand: "standard", status: "available" },
+  { seat_no: "3C", class: "economy", price: "70.25", fare_brand: "standard", status: "available" },
+  { seat_no: "3D", class: "economy", price: "68.54", fare_brand: "basic", status: "available" },
+  { seat_no: "3F", class: "economy", price: "74.30", fare_brand: "standard", status: "held", hold_expires_at: "2026-11-27T13:00:00.000Z" },
+  { seat_no: "4B", class: "economy", price: "90.00", fare_brand: "standard", status: "available" },
+];
+const map = buildSeatMap({ flight: mapFlight, seatRows: mapRows, cabin: null });
+ok(map.kind === "seat_map" && map.flight_no === "FF104" && map.date === "2026-11-27", "payload carries kind + flight header + UTC date");
+ok(map.currency === "EUR" && map.letters.join(",") === "A,B,C,D,F", "letters derived from seats present");
+ok(map.rows[0] === 1 && map.rows[1] === 4, "row bounds derived from seats present");
+ok(map.seats.length === 6, "all seats kept incl. booked/held (gaps render as ✕ in the UI)");
+ok(map.seats.every((s) => ["window", "aisle", "middle"].includes(s.position)), "every seat gets a position");
+ok(map.seats.find((s) => s.seat_no === "3F")!.hold_expires_at === "2026-11-27T13:00:00.000Z", "held seats carry hold_expires_at");
+ok(map.computed.available === 4, "available counts only status=available");
+ok(map.computed.min_price === 68.54, "min_price is over available seats only");
+ok(map.computed.cheapest_overall?.seat_no === "3D" && map.computed.cheapest_overall.position === "aisle", "cheapest overall picked from available");
+ok(map.computed.cheapest_window?.seat_no === "3A", "cheapest window picked among window seats");
+ok(map.computed.cheapest_aisle?.seat_no === "3D", "cheapest aisle picked among aisle seats");
+ok(map.seats[0]!.seat_no === "1A", "seats sorted by row then letter");
+const bizOnly = buildSeatMap({ flight: mapFlight, seatRows: mapRows.filter((r) => r.class === "business"), cabin: "business" });
+ok(bizOnly.seats.length === 1 && bizOnly.cabin === "business" && bizOnly.computed.available === 0 && bizOnly.computed.min_price === null, "cabin filter narrows the map; sold-out cabin -> null picks");
 
 console.log(`\nall ${passed} unit checks passed`);

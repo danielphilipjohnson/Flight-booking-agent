@@ -67,6 +67,16 @@ export async function availableSeatsWithBrand(q: Queryable, flightId: string): P
   ).rows;
 }
 
+/** Every seat on the flight with its status, for the seat-map card (sorted in JS). */
+export async function seatMapRows(q: Queryable, flightId: string): Promise<Record<string, unknown>[]> {
+  return (
+    await q.query(
+      "SELECT seat_no, class, price, fare_brand, status, hold_expires_at FROM seat WHERE flight_id = $1",
+      [flightId],
+    )
+  ).rows;
+}
+
 export async function markSeatHeld(q: Queryable, flightId: string, seatNo: string, holdExpiresAt: string): Promise<void> {
   await q.query(
     "UPDATE seat SET status = 'held', hold_expires_at = $3 WHERE flight_id = $1 AND seat_no = $2",

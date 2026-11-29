@@ -26,7 +26,14 @@ export interface LoopResult {
 export type LoopEvent =
   | { type: "typing" }
   | { type: "token"; text: string }
-  | { type: "tool"; name: string; status: ToolTraceEntry["status"]; summary: string }
+  | {
+      type: "tool";
+      name: string;
+      status: ToolTraceEntry["status"];
+      summary: string;
+      /** Structured card payload for tools with `returnsCard` (e.g. get_seat_map). */
+      payload?: unknown;
+    }
   | { type: "confirm"; pending: PendingConfirmation }
   | {
       type: "done";
@@ -207,7 +214,22 @@ export async function driveLoop(opts: {
       }
       const summary = summarizeResult(call.function.name, result);
       toolTrace.push({ name: call.function.name, status, summary });
-      await onEvent?.({ type: "tool", name: call.function.name, status, summary });
+      const cardPayload =
+        resolved.kind === "execute" &&
+        resolved.def.returnsCard &&
+        status === "ok" &&
+        result !== null &&
+        typeof result === "object" &&
+        typeof (result as { error?: unknown }).error !== "string"
+          ? result
+          : undefined;
+      await onEvent?.({
+        type: "tool",
+        name: call.function.name,
+        status,
+        summary,
+        ...(cardPayload !== undefined ? { payload: cardPayload } : {}),
+      });
       if (status === "pending_confirmation" && pendingConfirmation) {
         await onEvent?.({ type: "confirm", pending: pendingConfirmation });
       }

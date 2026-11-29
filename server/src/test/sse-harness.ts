@@ -85,6 +85,32 @@ ok(done.reply === "There are 3 seats left." && done.iterations === 2 && done.eva
 ok(result.reply === done.reply, "buffered result matches the streamed done event");
 ok(seenSignal === abort.signal, "AbortSignal passed through to the Ollama client (client disconnect aborts the generation)");
 
+console.log("\n# returnsCard tools attach their payload to the tool event");
+const clientCard = fakeOllamaClient([
+  toolCallChunks("c1", "get_seat_map", [`{\"flight_id\":\"${selloutId}\"}`]),
+  textChunks("Here is the seat map."),
+]);
+const eventsCard: LoopEvent[] = [];
+await driveLoop({
+  client: clientCard,
+  model: "fake",
+  systemPrompt,
+  history: [],
+  userMessage: "show me the seat map",
+  tools: registry.tools,
+  ctx: { userRef: "ava" },
+  onEvent: (e) => {
+    eventsCard.push(e);
+  },
+});
+const toolCard = eventsCard.find((e) => e.type === "tool") as Extract<LoopEvent, { type: "tool" }>;
+ok(toolCard.name === "get_seat_map" && toolCard.payload !== undefined, "tool event carries payload for returnsCard tools");
+const cardPayload = toolCard.payload as { kind: string; seats: unknown[]; computed: { available: number } };
+ok(cardPayload.kind === "seat_map" && Array.isArray(cardPayload.seats) && cardPayload.seats.length === 72, "payload is the full structured seat map");
+ok(cardPayload.computed.available === 3, "payload computed summary matches the sellout flight");
+const plainTool = eventsCard.every((e) => e.type !== "tool" || e.name !== "list_available_seats" || (e as { payload?: unknown }).payload === undefined);
+ok(plainTool, "non-card tools do not attach payloads");
+
 console.log("\n# confirm event fires for gated writes");
 const client2 = fakeOllamaClient([
   toolCallChunks("c1", "hold_seat", [`{"flight_id":"${selloutId}","seat_no":"12F"}`]),

@@ -241,6 +241,78 @@ test("decline resolves the gate without calling the confirm endpoint", async () 
   );
 });
 
+test("a get_seat_map tool event attaches its card payload to the assistant message", async () => {
+  const cardPayload = {
+    kind: "seat_map",
+    flight_id: "f1",
+    flight_no: "FF104",
+    origin: "LHR",
+    destination: "LIS",
+    date: "2026-11-27",
+    departs_at: "2026-11-27T09:40:00.000Z",
+    airline: { code: "FF", name: "FlyFast" },
+    cabin: null,
+    currency: "EUR",
+    letters: ["A", "B", "C", "D", "E", "F"],
+    rows: [1, 2],
+    seats: [
+      { seat_no: "1A", class: "business", price: 296.44, fare_brand: "flex", status: "available", position: "window" },
+      { seat_no: "2F", class: "economy", price: 74.3, fare_brand: "basic", status: "booked", position: "window" },
+    ],
+    computed: {
+      available: 1,
+      min_price: 296.44,
+      cheapest_overall: { seat_no: "1A", price: 296.44, position: "window" },
+      cheapest_window: { seat_no: "1A", price: 296.44, position: "window" },
+      cheapest_aisle: null,
+    },
+  };
+  const streamTurn = streamStub([
+    { type: "tool", name: "get_seat_map", status: "ok", summary: "get_seat_map: 1 seats available", payload: cardPayload },
+    {
+      type: "done",
+      reply: "Here is the seat map.",
+      toolTrace: [{ name: "get_seat_map", status: "ok", summary: "get_seat_map: 1 seats available" }],
+      pendingConfirmation: null,
+    },
+  ]);
+  const { result } = await mountRestored({ streamTurn });
+
+  await act(async () => {
+    await result.current.send("show the seat map for FF104");
+  });
+
+  const state = result.current.state;
+  assert.equal(state.stage, "idle");
+  const last = state.messages[state.messages.length - 1]!;
+  assert.equal(last.content, "Here is the seat map.");
+  assert.ok(last.card, "card attached from the streamed payload");
+  assert.equal(last.card!.flight_no, "FF104");
+  assert.equal(last.card!.seats.length, 2);
+  assert.equal(last.toolTrace![0]!.name, "get_seat_map");
+});
+
+test("tool events without a seat-map payload attach no card", async () => {
+  const streamTurn = streamStub([
+    { type: "tool", name: "search_flights", status: "ok", summary: "3 results", payload: { results: [] } },
+    {
+      type: "done",
+      reply: "3 flights.",
+      toolTrace: [{ name: "search_flights", status: "ok", summary: "3 results" }],
+      pendingConfirmation: null,
+    },
+  ]);
+  const { result } = await mountRestored({ streamTurn });
+
+  await act(async () => {
+    await result.current.send("flights to Lisbon?");
+  });
+
+  const last = result.current.state.messages[result.current.state.messages.length - 1]!;
+  assert.equal(last.card, undefined);
+  assert.equal(last.toolTrace![0]!.name, "search_flights");
+});
+
 test("logout clears the stored credential and resets state", async () => {
   const { result, storage } = await mountRestored();
   assert.ok(storage.getItem(USER_KEY));
