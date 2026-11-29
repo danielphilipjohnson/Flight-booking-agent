@@ -105,7 +105,10 @@ export function buildSeatMap(opts: {
   const seats: SeatMapSeat[] = opts.seatRows.map((r) => {
     const seatNo = String(r.seat_no);
     const letter = seatLetter(seatNo);
-    const holdExpires = r.hold_expires_at;
+    // Guard: a malformed hold_expires_at must not throw away the whole map.
+    const holdDate = r.hold_expires_at ? new Date(r.hold_expires_at as string | Date) : null;
+    const holdIso =
+      holdDate && !Number.isNaN(holdDate.getTime()) ? holdDate.toISOString() : undefined;
     return {
       seat_no: seatNo,
       class: String(r.class),
@@ -113,7 +116,7 @@ export function buildSeatMap(opts: {
       fare_brand: String(r.fare_brand),
       status: String(r.status) as SeatStatus,
       position: seatPosition(letter),
-      ...(holdExpires ? { hold_expires_at: new Date(holdExpires as string | Date).toISOString() } : {}),
+      ...(holdIso ? { hold_expires_at: holdIso } : {}),
     };
   });
   seats.sort((a, b) => {
