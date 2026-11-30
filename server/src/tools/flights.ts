@@ -54,7 +54,7 @@ export async function releaseExpiredHolds(db: Queryable, now = new Date()): Prom
   return releaseExpiredHoldsStatements(db, now);
 }
 
-async function resolveCodes(db: Queryable, value: string): Promise<string[]> {
+export async function resolveCodes(db: Queryable, value: string): Promise<string[]> {
   const airports = await allAirports(db);
   const { exact, candidates } = resolveAirports(value, airports);
   const matches = exact.length > 0 ? exact : candidates;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { FIXED_NOW, loadSchemaSql, seededQueryable, sqliteDb, toQueryable } from "./fixtures.ts";
 import { generateDataset, uuidFor } from "../seed/generate.ts";
 import { createFlightTools, pinnedOfferCount, releaseExpiredHolds } from "../tools/flights.ts";
+import { createWatchTools, evaluatePriceWatches } from "../tools/watches.ts";
 import {
   findFirstAvailableFlightInput,
   searchFlightsInput,
@@ -16,7 +17,7 @@ function ok(condition: boolean, label: string): void {
 }
 
 const { data, q } = await seededQueryable();
-const tools: ToolDef[] = createFlightTools(q);
+const tools: ToolDef[] = [...createFlightTools(q), ...createWatchTools(q)];
 const byName = (name: string) => tools.find((t) => t.name === name)!;
 const ctx = { userRef: "ava" };
 
@@ -177,6 +178,44 @@ ok(bizMap.cabin === "business" && bizMap.seats.length === 12 && bizMap.seats.eve
 ok(bizMap.computed.available === 0 && bizMap.computed.cheapest_overall === null, "sold-out cabin -> zero available, null picks");
 const missingMap = (await byName("get_seat_map").run({ flight_id: uuidFor("nope") } as never, ctx)) as { error: string };
 ok(typeof missingMap.error === "string" && missingMap.error.includes("no flight"), "unknown flight_id -> clean error, no payload");
+
+console.log("\n# price watches (S51-S52): track_price / list_price_watches / remove_price_watch");
+const avaWatchCtx = { userRef: "ava", sessionId: "watch-session" };
+const watch1 = (await byName("track_price").run(
+  { origin: "LHR", destination: "Lisbon", threshold_eur: 10000, month: "2026-11" } as never,
+  avaWatchCtx,
+)) as { watch_id: string; origin: string; destination: string; current_min: number | null; already_at_or_below_threshold: boolean };
+ok(watch1.origin === "LHR" && watch1.destination === "LIS", "watch stores resolved IATA codes");
+ok(watch1.current_min !== null && watch1.current_min > 0, "current route min computed at watch time");
+ok(watch1.already_at_or_below_threshold === true, "huge threshold fires immediately");
+const watch2 = (await byName("track_price").run(
+  { origin: "LHR", destination: "LIS", threshold_eur: 1 } as never,
+  avaWatchCtx,
+)) as typeof watch1;
+ok(watch2.already_at_or_below_threshold === false, "€1 threshold does not fire (min price is higher)");
+const badWatch = (await byName("track_price").run(
+  { origin: "LHR", destination: "Tokyo", threshold_eur: 100 } as never,
+  avaWatchCtx,
+)) as { error?: string };
+ok(typeof badWatch.error === "string" && badWatch.error.includes("Tokyo"), "unknown place -> clean error, no watch written");
+const watches = (await byName("list_price_watches").run({} as never, avaWatchCtx)) as {
+  watches: { watch_id: string; threshold_eur: number; current_min: number | null; triggered: boolean }[];
+};
+ok(watches.watches.length === 2, "ava sees her 2 active watches with current mins");
+ok(watches.watches.find((w) => w.watch_id === watch1.watch_id)!.triggered === true, "fired watch flagged in list");
+ok(watches.watches.find((w) => w.watch_id === watch2.watch_id)!.triggered === false, "unfired watch not flagged");
+const benSees = (await byName("list_price_watches").run({} as never, { userRef: "ben" })) as typeof watches;
+ok(benSees.watches.length === 0, "watches are session-scoped (ben sees none)");
+const steal = (await byName("remove_price_watch").run({ watch_id: watch1.watch_id } as never, { userRef: "ben" })) as { error?: string };
+ok(typeof steal.error === "string", "removing another user's watch refused in SQL");
+const alerts = await evaluatePriceWatches(q, "ava");
+ok(alerts.length === 1 && alerts[0]!.watch.id === watch1.watch_id && alerts[0]!.current_min <= 10000, "evaluatePriceWatches returns only fired watches with current min");
+const removed = (await byName("remove_price_watch").run({ watch_id: watch1.watch_id } as never, avaWatchCtx)) as { removed?: boolean };
+ok(removed.removed === true, "owner can remove her watch");
+const afterRemove = (await byName("list_price_watches").run({} as never, avaWatchCtx)) as typeof watches;
+ok(afterRemove.watches.length === 1, "removed watch disappears from the active list");
+const alertsAfter = await evaluatePriceWatches(q, "ava");
+ok(alertsAfter.length === 0, "no fired watches after removal");
 
 console.log("\n# list_my_bookings (session-scoped)");
 const avaBookings = (await byName("list_my_bookings").run({} as never, { userRef: "ava" })) as { bookings: { seat_no: string; flight_no: string; status: string }[] };

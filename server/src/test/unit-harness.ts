@@ -3,6 +3,7 @@ import { resolveAirports, type AirportRowLite } from "../agent/airports.ts";
 import { addDays, dateWindow, hhmmUtc, isoDay, parseHhmm, parseIsoDate } from "../agent/dates.ts";
 import { createFlightTools } from "../tools/flights.ts";
 import { buildSeatMap, seatLetter, seatPosition, seatRow } from "../tools/seatMap.ts";
+import { formatWatchAlerts, watchFires, type WatchRow } from "../tools/watches.ts";
 import { searchFlightsInput, searchFlexiblePricesInput, searchAnywhereInput, searchInspirationInput, filterOffersInput, getFlightDetailsInput, getSeatMapInput } from "../tools/schemas.ts";
 import type { ToolDef } from "../tools/schemas.ts";
 
@@ -127,5 +128,15 @@ const dateHold = buildSeatMap({
   cabin: null,
 });
 ok(dateHold.seats[0]!.hold_expires_at === "2026-11-27T13:00:00.000Z", "Date hold_expires_at normalizes to ISO");
+
+console.log("\n# price watch evaluation (pure)");
+const watch: WatchRow = { id: "w1", origin: "LHR", destination: "LIS", month: "2026-12", threshold_eur: 80 };
+ok(watchFires(watch, 79.99) === true, "fires when min is at/below threshold");
+ok(watchFires(watch, 80) === true, "threshold is inclusive (at threshold fires)");
+ok(watchFires(watch, 80.01) === false, "above threshold does not fire");
+ok(watchFires(watch, null) === false, "no availability -> no fire, no crash");
+ok(formatWatchAlerts([]) === "", "no alerts -> empty prompt section");
+const alertText = formatWatchAlerts([{ watch, current_min: 68.54 }]);
+ok(alertText.includes("Price-watch alerts") && alertText.includes("LHR → LIS") && alertText.includes("2026-12") && alertText.includes("€68.54") && alertText.includes("€80.00"), "alert section names route, month, current min and threshold");
 
 console.log(`\nall ${passed} unit checks passed`);
