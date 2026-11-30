@@ -5,6 +5,7 @@ import {
   appendTokenToLastAssistant,
   appendToolChip,
   attachCardToLastAssistant,
+  markHeldSeatInCards,
   appendUserTurn,
   finalizeLastAssistant,
   markLastUserDelivered,
@@ -245,15 +246,23 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "confirm_succeeded": {
       if (state.stage !== "confirming") return state;
       const pending = state.pending;
-      return {
-        ...baseOf(state),
-        messages: appendAssistantNote(
-          state.messages,
-          `Confirmed: ${pending.tool} → ${JSON.stringify(action.result)}`,
-          [{ name: pending.tool, status: "ok", summary: "confirmed & executed" }],
-        ),
-        stage: "idle",
-      };
+      let messages = appendAssistantNote(
+        state.messages,
+        `Confirmed: ${pending.tool} → ${JSON.stringify(action.result)}`,
+        [{ name: pending.tool, status: "ok", summary: "confirmed & executed" }],
+      );
+      // A confirmed hold_seat flips the seat cell to held on its seat-map card.
+      const result = action.result as { flight_id?: unknown; seat_no?: unknown; hold_expires_at?: unknown } | null;
+      if (
+        pending.tool === "hold_seat" &&
+        result &&
+        typeof result.flight_id === "string" &&
+        typeof result.seat_no === "string" &&
+        typeof result.hold_expires_at === "string"
+      ) {
+        messages = markHeldSeatInCards(messages, result.flight_id, result.seat_no, result.hold_expires_at);
+      }
+      return { ...baseOf(state), messages, stage: "idle" };
     }
 
     case "confirm_failed": {

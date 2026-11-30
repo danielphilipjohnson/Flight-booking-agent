@@ -313,6 +313,75 @@ test("tool events without a seat-map payload attach no card", async () => {
   assert.equal(last.toolTrace![0]!.name, "search_flights");
 });
 
+test("confirming a hold proposed from the seat-map card flips the cell to held", async () => {
+  const cardPayload = {
+    kind: "seat_map",
+    flight_id: "f1",
+    flight_no: "FF104",
+    origin: "LHR",
+    destination: "LIS",
+    date: "2026-11-27",
+    departs_at: "2026-11-27T09:40:00.000Z",
+    airline: { code: "FF", name: "FlyFast" },
+    cabin: null,
+    currency: "EUR",
+    letters: ["A", "B", "C", "D", "E", "F"],
+    rows: [1, 2],
+    seats: [
+      { seat_no: "1A", class: "business", price: 296.44, fare_brand: "flex", status: "available", position: "window" },
+      { seat_no: "2D", class: "economy", price: 68.54, fare_brand: "basic", status: "available", position: "aisle" },
+    ],
+    computed: {
+      available: 2,
+      min_price: 68.54,
+      cheapest_overall: { seat_no: "2D", price: 68.54, position: "aisle" },
+      cheapest_window: { seat_no: "1A", price: 296.44, position: "window" },
+      cheapest_aisle: { seat_no: "2D", price: 68.54, position: "aisle" },
+    },
+  };
+  const pending = { tool: "hold_seat", args: { flight_id: "f1", seat_no: "2D" }, id: "c1" };
+  const streamTurn = streamStub([
+    { type: "tool", name: "get_seat_map", status: "ok", summary: "2 seats available", payload: cardPayload },
+    { type: "confirm", pending },
+    {
+      type: "done",
+      reply: "Want me to hold 2D?",
+      toolTrace: [{ name: "get_seat_map", status: "ok", summary: "2 seats available" }],
+      pendingConfirmation: null,
+    },
+  ]);
+  const fetchImpl = (async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        result: { hold_id: "h1", seat_no: "2D", flight_id: "f1", hold_expires_at: "2026-11-27T13:00:00.000Z" },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    )) as typeof fetch;
+  const { result } = await mountRestored({ streamTurn, fetchImpl });
+
+  await act(async () => {
+    await result.current.send("hold 2D on FF104");
+  });
+  assert.equal(result.current.state.stage, "awaiting_confirmation");
+
+  await act(async () => {
+    await result.current.decide(true);
+  });
+
+  const state = result.current.state;
+  assert.equal(state.stage, "idle");
+  const withCard = state.messages.find((m) => m.card);
+  assert.ok(withCard?.card, "card still attached after confirm");
+  const heldSeat = withCard!.card!.seats.find((s) => s.seat_no === "2D")!;
+  assert.equal(heldSeat.status, "held");
+  assert.equal(heldSeat.hold_expires_at, "2026-11-27T13:00:00.000Z");
+  assert.equal(withCard!.card!.computed.available, 1, "summary recomputed");
+  assert.equal(withCard!.card!.computed.cheapest_overall?.seat_no, "1A");
+  const note = state.messages[state.messages.length - 1]!;
+  assert.match(note.content, /Confirmed: hold_seat/);
+});
+
 test("logout clears the stored credential and resets state", async () => {
   const { result, storage } = await mountRestored();
   assert.ok(storage.getItem(USER_KEY));

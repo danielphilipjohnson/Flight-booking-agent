@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { resolveAirports, type AirportRowLite } from "../agent/airports.ts";
 import { addDays, dateWindow, hhmmUtc, isoDay, parseHhmm, parseIsoDate } from "../agent/dates.ts";
 import { createFlightTools } from "../tools/flights.ts";
-import { buildSeatMap, seatLetter, seatPosition, seatRow } from "../tools/seatMap.ts";
+import { buildSeatMap, computePairs, seatLetter, seatPosition, seatRow, type SeatMapSeat } from "../tools/seatMap.ts";
 import { formatWatchAlerts, watchFires, type WatchRow } from "../tools/watches.ts";
+import { predictFromHistory, type HistoryPoint } from "../tools/predict.ts";
 import { searchFlightsInput, searchFlexiblePricesInput, searchAnywhereInput, searchInspirationInput, filterOffersInput, getFlightDetailsInput, getSeatMapInput } from "../tools/schemas.ts";
 import type { ToolDef } from "../tools/schemas.ts";
 
@@ -47,10 +48,10 @@ ok((window7.end.getTime() - window7.start.getTime()) / 86_400_000 === 7, "window
 console.log("\n# tool schemas");
 const stubDb = { query: async () => ({ rows: [] }) } as never;
 const tools: ToolDef[] = createFlightTools(stubDb);
-ok(tools.length === 10, "ten flight tools registered");
+ok(tools.length === 11, "eleven flight tools registered");
 const byName = new Map(tools.map((t) => [t.name, t]));
 ok(
-  ["search_flights", "find_first_available_flight", "get_flight_details", "list_available_seats", "get_seat_map", "search_flexible_prices", "search_anywhere", "search_inspiration", "filter_offers", "list_my_bookings"].every(
+  ["search_flights", "search_multi_city", "find_first_available_flight", "get_flight_details", "list_available_seats", "get_seat_map", "search_flexible_prices", "search_anywhere", "search_inspiration", "filter_offers", "list_my_bookings"].every(
     (n) => byName.has(n),
   ),
   "tool names cover the funnel-top feature set",
@@ -138,5 +139,52 @@ ok(watchFires(watch, null) === false, "no availability -> no fire, no crash");
 ok(formatWatchAlerts([]) === "", "no alerts -> empty prompt section");
 const alertText = formatWatchAlerts([{ watch, current_min: 68.54 }]);
 ok(alertText.includes("Price-watch alerts") && alertText.includes("LHR → LIS") && alertText.includes("2026-12") && alertText.includes("€68.54") && alertText.includes("€80.00"), "alert section names route, month, current min and threshold");
+console.log("\n# price prediction heuristic (pure, S53-S54)");
+// 28 synthetic days: weekdays 100, Fri 112, Sat 118, Sun 114 (2026-11-01 is a Sunday)
+const histPoints: HistoryPoint[] = [];
+for (let i = 0; i < 28; i++) {
+  const d = new Date(Date.UTC(2026, 10, 1 + i));
+  const wd = d.getUTCDay();
+  const price = wd === 5 ? 112 : wd === 6 ? 118 : wd === 0 ? 114 : 100;
+  histPoints.push({ date: d.toISOString().slice(0, 10), min_price: price, weekday: wd });
+}
+const avg = histPoints.reduce((a, p) => a + p.min_price, 0) / histPoints.length;
+ok(Math.abs(avg - 106.29) < 0.1, `synthetic average ~106.29 (got ${avg.toFixed(2)})`);
+const bookNow = predictFromHistory(histPoints, { currentMin: 90 });
+ok(bookNow.stats !== null && bookNow.prediction?.verdict === "book_now", "current min 5%+ below average -> book_now");
+ok(bookNow.prediction!.heuristic === true && bookNow.prediction!.reasoning.includes("€90.00"), "verdict labelled heuristic with the numbers cited");
+const sat = predictFromHistory(histPoints, { targetDate: "2026-11-28", currentMin: 110 });
+ok(sat.prediction?.verdict === "pricier_day" && sat.prediction.reasoning.includes("Sat"), "Saturday target flags pricier_day with weekday cited");
+const mon = predictFromHistory(histPoints, { targetDate: "2026-11-30", currentMin: 110 });
+ok(mon.prediction?.verdict === "no_strong_signal", "plain weekday target -> no_strong_signal");
+const empty = predictFromHistory([], { currentMin: 100 });
+ok(empty.stats === null && empty.prediction === null, "empty history -> nulls, no crash");
+ok(bookNow.stats!.weekend_avg > bookNow.stats!.weekday_only_avg, "weekend average exceeds weekday average in stats");
+console.log("\n# computePairs — 'for 2 together' (Phase 4)");
+const pairSeat = (seat_no: string, price: number, status: SeatMapSeat["status"] = "available"): SeatMapSeat => ({
+  seat_no,
+  class: "economy",
+  price,
+  fare_brand: "basic",
+  status,
+  position: seatPosition(seatLetter(seat_no)),
+});
+const pairSeats: SeatMapSeat[] = [
+  pairSeat("5A", 70), pairSeat("5B", 71), pairSeat("5C", 72), // left side row 5
+  pairSeat("5D", 68), pairSeat("5E", 69), pairSeat("5F", 90), // right side row 5
+  pairSeat("9A", 80), pairSeat("9B", 81), pairSeat("9C", 73, "booked"), // C booked -> no B-C pair
+  pairSeat("9D", 82), pairSeat("9E", 83), pairSeat("9F", 84, "held"), // F held -> no E-F pair
+];
+const pairs = computePairs(pairSeats);
+ok(pairs.every((p) => p.seats[0]!.replace(/\d+$/, "") !== "C" || p.seats[1]!.replace(/\d+$/, "") !== "D"), "C-D across the aisle is never paired");
+ok(pairs.some((p) => p.row === 5 && p.seats.join("+") === "5D+5E" && p.combined_price === 137 && p.pair_type === "aisle+middle"), "cheapest pair first with combined price and type");
+ok(pairs.find((p) => p.seats.join("+") === "5A+5B") !== undefined, "window+middle pair present");
+ok(!pairs.some((p) => p.seats.includes("9C") || p.seats.includes("9F")), "booked/held seats never appear in pairs");
+ok(pairs[0]!.combined_price <= pairs[pairs.length - 1]!.combined_price, "pairs sorted by combined price");
+ok(computePairs([]).length === 0, "empty -> no pairs");
+const manyPairs = computePairs(
+  Array.from({ length: 12 }, (_, r) => [pairSeat(`${r + 1}A`, 50 + r), pairSeat(`${r + 1}B`, 50 + r)]).flat(),
+);
+ok(manyPairs.length <= 10, "pairs capped at MAX_PAIRS");
 
 console.log(`\nall ${passed} unit checks passed`);

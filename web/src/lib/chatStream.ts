@@ -1,4 +1,4 @@
-import { seatMapCardFromToolContent, type SeatMapCard } from "./seatMap.ts";
+import { applyHoldToCard, seatMapCardFromToolContent, type SeatMapCard } from "./seatMap.ts";
 
 export interface ToolChip {
   name: string;
@@ -238,6 +238,23 @@ export function attachCardToLastAssistant(
   if (messages.length === 0) return messages;
   return messages.map((m, i) =>
     i === messages.length - 1 && m.role === "assistant" ? { ...m, card } : m,
+  );
+}
+
+/**
+ * Phase 3: a confirmed hold flips the matching seat cell to held on every
+ * seat-map card for that flight (usually just the latest one).
+ */
+export function markHeldSeatInCards(
+  messages: ChatMessage[],
+  flightId: string,
+  seatNo: string,
+  holdExpiresAt: string,
+): ChatMessage[] {
+  return messages.map((m) =>
+    m.card && m.card.flight_id === flightId
+      ? { ...m, card: applyHoldToCard(m.card, seatNo, holdExpiresAt) }
+      : m,
   );
 }
 

@@ -211,10 +211,16 @@ persisted in history, so reopening the conversation redraws the same card:
   with a 4-band per-flight heatmap tint and legend (Phase 2).
 - **Cheapest first**: available seats sorted by price, then row, then letter
   (stable across opens).
+- **Select + hold**: clicking an available seat highlights it and prefills the
+  composer ("hold seat 5D on FF104"); sending goes through the normal agent
+  propose → confirm gate → `hold_seat` transaction, and a confirmed hold flips
+  the cell to held with its expiry while the summary recomputes (Phase 3).
+- **For 2 together**: adjacent available pairs per row (never across the
+  aisle), combined price, cheapest first; held seats render ◐ with their
+  expiry time (Phase 4).
 
 All views are derived client-side from the payload — the model never retypes
-seats or prices. Seat selection + hold from the card is planned next
-(docs/SEAT_MAP_UX.md, Phases 3–4).
+seats or prices.
 
 ## Context management (Phase 4)
 

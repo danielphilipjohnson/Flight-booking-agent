@@ -3,9 +3,11 @@ import { FIXED_NOW, loadSchemaSql, seededQueryable, sqliteDb, toQueryable } from
 import { generateDataset, uuidFor } from "../seed/generate.ts";
 import { createFlightTools, pinnedOfferCount, releaseExpiredHolds } from "../tools/flights.ts";
 import { createWatchTools, evaluatePriceWatches } from "../tools/watches.ts";
+import { createPredictionTools } from "../tools/predict.ts";
 import {
   findFirstAvailableFlightInput,
   searchFlightsInput,
+  searchMultiCityInput,
   type ToolDef,
 } from "../tools/schemas.ts";
 
@@ -17,7 +19,7 @@ function ok(condition: boolean, label: string): void {
 }
 
 const { data, q } = await seededQueryable();
-const tools: ToolDef[] = [...createFlightTools(q), ...createWatchTools(q)];
+const tools: ToolDef[] = [...createFlightTools(q), ...createWatchTools(q), ...createPredictionTools(q)];
 const byName = (name: string) => tools.find((t) => t.name === name)!;
 const ctx = { userRef: "ava" };
 
@@ -153,6 +155,7 @@ const seatMap = (await byName("get_seat_map").run({ flight_id: selloutId } as ne
     cheapest_overall: { seat_no: string; price: number } | null;
     cheapest_window: { seat_no: string; price: number } | null;
     cheapest_aisle: { seat_no: string; price: number } | null;
+    pairs: { row: number; seats: [string, string]; combined_price: number; pair_type: string }[];
   };
 };
 ok(seatMap.kind === "seat_map" && seatMap.flight_no === data.selloutFlightNo, "payload is a seat_map for the requested flight");
@@ -178,6 +181,24 @@ ok(bizMap.cabin === "business" && bizMap.seats.length === 12 && bizMap.seats.eve
 ok(bizMap.computed.available === 0 && bizMap.computed.cheapest_overall === null, "sold-out cabin -> zero available, null picks");
 const missingMap = (await byName("get_seat_map").run({ flight_id: uuidFor("nope") } as never, ctx)) as { error: string };
 ok(typeof missingMap.error === "string" && missingMap.error.includes("no flight"), "unknown flight_id -> clean error, no payload");
+ok(Array.isArray(seatMap.computed.pairs), "payload carries computed.pairs for the 'for 2 together' view");
+ok(seatMap.computed.pairs.every((p) => p.seats.length === 2 && p.seats[0]!.slice(1) !== undefined), "pairs are seat pairs");
+ok(
+  seatMap.computed.pairs.every((p) => {
+    const [a, b] = p.seats;
+    const la = a!.replace(/^\d+/, "");
+    const lb = b!.replace(/^\d+/, "");
+    return !((la === "C" && lb === "D") || (la === "D" && lb === "C"));
+  }),
+  "no pair crosses the aisle (C-D)",
+);
+ok(
+  seatMap.computed.pairs.every((p) => {
+    const seats = seatMap.seats.filter((s) => p.seats.includes(s.seat_no));
+    return seats.length === 2 && seats.every((s) => s.status === "available");
+  }),
+  "pairs contain only available seats",
+);
 
 console.log("\n# price watches (S51-S52): track_price / list_price_watches / remove_price_watch");
 const avaWatchCtx = { userRef: "ava", sessionId: "watch-session" };
@@ -216,6 +237,78 @@ const afterRemove = (await byName("list_price_watches").run({} as never, avaWatc
 ok(afterRemove.watches.length === 1, "removed watch disappears from the active list");
 const alertsAfter = await evaluatePriceWatches(q, "ava");
 ok(alertsAfter.length === 0, "no fired watches after removal");
+console.log("\n# get_price_prediction (S53-S54)");
+const pred = (await byName("get_price_prediction").run(
+  { origin: "LHR", destination: "Lisbon" } as never,
+  ctx,
+)) as {
+  origin: string;
+  destination: string;
+  target_date: string | null;
+  window: { days: number; from: string; to: string };
+  stats: { min: number; avg: number; max: number; weekday_avg: Record<string, number>; weekend_avg: number; weekday_only_avg: number };
+  current_min: number | null;
+  prediction: { verdict: string; heuristic: boolean; reasoning: string };
+  note: string;
+};
+ok(pred.origin === "LHR" && pred.destination === "LIS", "prediction resolves city names to codes");
+ok(pred.window.days === 28, "28 days of seeded demo history per route");
+ok(pred.stats.min <= pred.stats.avg && pred.stats.avg <= pred.stats.max, "stats min <= avg <= max");
+ok(typeof pred.stats.weekday_avg.Fri === "number" && typeof pred.stats.weekday_avg.Sat === "number", "weekday averages present (S54)");
+ok(pred.stats.weekend_avg > pred.stats.weekday_only_avg, "seeded weekday pattern: weekends pricier than weekdays");
+ok(pred.prediction.heuristic === true && pred.note.includes("heuristic"), "verdict explicitly labelled a heuristic over demo history");
+ok(["book_now", "pricier_day", "no_strong_signal"].includes(pred.prediction.verdict), "verdict is one of the three honest outcomes");
+const predTarget = (await byName("get_price_prediction").run(
+  { origin: "LHR", destination: "LIS", date: "2026-11-28" } as never,
+  ctx,
+)) as typeof pred;
+ok(predTarget.target_date === "2026-11-28", "target date echoed");
+const predBad = (await byName("get_price_prediction").run(
+  { origin: "LHR", destination: "Tokyo" } as never,
+  ctx,
+)) as { error?: string };
+ok(typeof predBad.error === "string" && predBad.error.includes("Tokyo"), "unknown place -> clean error");
+console.log("\n# search_multi_city (S19-S23)");
+const mcCtx = { userRef: "ava", sessionId: "mc-session" };
+const mc = (await byName("search_multi_city").run({
+  legs: [
+    { origin: "LHR", destination: "LIS", date: tomorrow },
+    { origin: "LIS", destination: "LHR", date: day2 },
+  ],
+} as never, mcCtx)) as {
+  legs: { leg: number; origin: string; destination: string; results: { flight_no: string }[]; min_price?: number; error?: string; empty_leg?: boolean; note?: string }[];
+  total_from: number | null;
+  note?: string;
+};
+ok(mc.legs.length === 2 && mc.legs.every((l) => l.results.length === 3), "2-leg itinerary returns the 3 daily waves per leg");
+ok(typeof mc.total_from === "number" && mc.total_from > 0, "total_from sums the per-leg cheapest");
+ok(mc.legs.every((l) => typeof l.min_price === "number"), "each leg carries its own min_price");
+ok(pinnedOfferCount("mc-session") === 6, "multi-city search pins all legs to the session");
+const mcBad = (await byName("search_multi_city").run({
+  legs: [
+    { origin: "LHR", destination: "LIS", date: tomorrow },
+    { origin: "LIS", destination: "Barcelona", date: day2 },
+  ],
+} as never, mcCtx)) as typeof mc;
+ok(mcBad.total_from === null, "S21: a failing leg nulls the total — no silent partial total");
+ok(typeof mcBad.legs[1]!.error === "string" && mcBad.legs[1]!.error!.includes("No route connects"), "S21: nonexistent route leg reports which leg fails and why");
+ok(typeof mcBad.note === "string", "top-level note tells the model to name the failing leg and suggest reordering");
+const mcNoService = (await byName("search_multi_city").run({
+  legs: [
+    { origin: "LHR", destination: "LIS", date: "2026-12-15" },
+    { origin: "LIS", destination: "LHR", date: day2 },
+  ],
+} as never, mcCtx)) as typeof mc;
+ok(mcNoService.legs[0]!.empty_leg === true && mcNoService.legs[0]!.note!.includes("no service"), "route exists but no service that date -> empty_leg, distinct from no-route");
+const mcUnknown = (await byName("search_multi_city").run({
+  legs: [
+    { origin: "LHR", destination: "Tokyo", date: tomorrow },
+    { origin: "LIS", destination: "LHR", date: day2 },
+  ],
+} as never, mcCtx)) as typeof mc;
+ok(typeof mcUnknown.legs[0]!.error === "string" && mcUnknown.legs[0]!.error!.includes("Tokyo"), "unknown place in a leg -> per-leg error naming the place");
+ok(!searchMultiCityInput.safeParse({ legs: [{ origin: "LHR", destination: "LIS", date: "2026-11-21" }] }).success, "single-leg itinerary rejected (min 2 legs)");
+ok(!searchMultiCityInput.safeParse({ legs: [{ origin: "LHR", destination: "LIS", date: "friday" }, { origin: "LIS", destination: "LHR", date: "2026-11-22" }] }).success, "bad leg date rejected");
 
 console.log("\n# list_my_bookings (session-scoped)");
 const avaBookings = (await byName("list_my_bookings").run({} as never, { userRef: "ava" })) as { bookings: { seat_no: string; flight_no: string; status: string }[] };

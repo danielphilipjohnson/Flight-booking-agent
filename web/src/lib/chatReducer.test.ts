@@ -300,6 +300,35 @@ test("confirm_succeeded returns to idle with a result note and ok chip", () => {
   assert.equal(canCompose(s), true);
 });
 
+test("confirm_succeeded with a hold_seat result flips the card seat to held (#55)", () => {
+  let s = streamingState();
+  s = chatReducer(s, { type: "tool", chip, card: seatCard });
+  s = chatReducer(s, { type: "confirm_received", pending });
+  s = chatReducer(s, { type: "confirm_started" });
+  s = chatReducer(s, {
+    type: "confirm_succeeded",
+    result: {
+      hold_id: "h1",
+      seat_no: "1A",
+      flight_id: "f1",
+      hold_expires_at: "2026-11-27T13:00:00.000Z",
+    },
+  });
+  assert.equal(s.stage, "idle");
+  const card = s.messages[1]!.card!;
+  assert.equal(card.seats[0]!.status, "held");
+  assert.equal(card.seats[0]!.hold_expires_at, "2026-11-27T13:00:00.000Z");
+  assert.equal(card.computed.available, 0, "summary recomputed after the hold");
+  assert.equal(card.computed.min_price, null);
+  // a non-hold confirm leaves cards untouched
+  let s2 = streamingState();
+  s2 = chatReducer(s2, { type: "tool", chip, card: seatCard });
+  s2 = chatReducer(s2, { type: "confirm_received", pending });
+  s2 = chatReducer(s2, { type: "confirm_started" });
+  s2 = chatReducer(s2, { type: "confirm_succeeded", result: { booking_id: "b1" } });
+  assert.equal(s2.messages[1]!.card!.seats[0]!.status, "available");
+});
+
 test("confirm_failed keeps a note and lands on failed with the error", () => {
   let s = chatReducer(streamingState(), { type: "confirm_received", pending });
   s = chatReducer(s, { type: "confirm_started" });

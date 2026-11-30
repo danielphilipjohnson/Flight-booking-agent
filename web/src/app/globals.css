@@ -749,3 +749,29 @@ main.chat footer input {
 .seatmap-list tbody tr:nth-child(odd) {
   background: #131a26;
 }
+
+/* Seat-map Phase 3: selectable seat cells */
+.seatmap-grid .seat .seat-btn {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  width: 100%;
+  cursor: pointer;
+}
+
+.seatmap-grid .seat.selected {
+  outline: 2px solid #7dd3fc;
+  outline-offset: -1px;
+}
+
+.seatmap-selected {
+  margin: 0.3rem 0 0;
+  color: #7dd3fc;
+  font-size: 0.78rem;
+}
+/* Seat-map Phase 4: held-seat ◐ marker */
+.seatmap-grid .seat.held {
+  color: #fcd34d;
+}

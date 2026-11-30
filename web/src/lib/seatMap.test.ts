@@ -2,10 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   aisleGapAfter,
+  applyHoldToCard,
   bandRange,
   cabinSections,
   cheapestFirst,
+  computePicks,
   formatCardDate,
+  formatHoldExpiry,
   formatPrice,
   parseSeatMapPayload,
   priceBand,
@@ -150,6 +153,30 @@ test("seatRowNumber / seatLetterOf split seat numbers", () => {
   assert.equal(seatLetterOf("bogus"), "");
 });
 
+test("formatHoldExpiry renders HH:MM UTC", () => {
+  assert.equal(formatHoldExpiry("2026-11-27T14:58:00.000Z"), "14:58");
+  assert.equal(formatHoldExpiry("garbage"), "");
+});
+
+test("parseSeatMapPayload keeps validated computed.pairs (Phase 4)", () => {
+  const card = sampleCard() as unknown as Record<string, unknown>;
+  const withPairs = {
+    ...card,
+    computed: {
+      ...(card.computed as object),
+      pairs: [
+        { row: 5, seats: ["5D", "5E"], combined_price: 142.58, pair_type: "aisle+middle" },
+        { row: "x", seats: ["5D"], combined_price: "no" },
+      ],
+    },
+  };
+  const parsed = parseSeatMapPayload(withPairs);
+  assert.ok(parsed);
+  assert.equal(parsed.computed.pairs?.length, 1, "malformed pair entries dropped, valid kept");
+  assert.equal(parsed.computed.pairs?.[0]?.seats.join("+"), "5D+5E");
+  assert.equal(parseSeatMapPayload(card)?.computed.pairs, undefined, "pairs optional");
+});
+
 test("priceScale is per-flight over available seats only", () => {
   const card = sampleCard();
   const scale = priceScale(card.seats);
@@ -206,4 +233,33 @@ test("cheapestFirst lists available seats sorted by price, row, letter", () => {
     "ties break by row then letter (stable, no reshuffle)",
   );
   assert.deepEqual(cheapestFirst([{ seat_no: "1A", class: "business", price: 1, fare_brand: "flex", status: "held", position: "window" }]), []);
+});
+
+test("applyHoldToCard flips the seat to held and recomputes the summary", () => {
+  const card = sampleCard();
+  const held = applyHoldToCard(card, "3D", "2026-11-27T13:00:00.000Z");
+  const seat = held.seats.find((s) => s.seat_no === "3D")!;
+  assert.equal(seat.status, "held");
+  assert.equal(seat.hold_expires_at, "2026-11-27T13:00:00.000Z");
+  assert.equal(held.computed.available, 2, "available decrements");
+  assert.equal(held.computed.min_price, 70.25, "min_price recomputed without the held seat");
+  assert.equal(held.computed.cheapest_overall?.seat_no, "3C", "cheapest pick moves to the next available");
+  assert.equal(held.computed.cheapest_aisle?.seat_no, "3C", "aisle pick recomputed");
+  assert.equal(card.seats.find((s) => s.seat_no === "3D")!.status, "available", "input card not mutated");
+  // holding a seat that was not a pick leaves picks intact
+  const held3A = applyHoldToCard(card, "3A", "2026-11-27T13:00:00.000Z");
+  assert.equal(held3A.computed.cheapest_window, null, "no window seats left -> window pick null");
+  assert.equal(held3A.computed.cheapest_overall?.seat_no, "3D");
+});
+
+test("computePicks derives summary from current statuses", () => {
+  const card = sampleCard();
+  const picks = computePicks(card.seats);
+  assert.equal(picks.available, 3);
+  assert.equal(picks.min_price, 68.54);
+  assert.equal(picks.cheapest_overall?.seat_no, "3D");
+  assert.equal(picks.cheapest_window?.seat_no, "3A");
+  assert.equal(picks.cheapest_aisle?.seat_no, "3D");
+  assert.equal(computePicks([]).available, 0);
+  assert.equal(computePicks([]).min_price, null);
 });
