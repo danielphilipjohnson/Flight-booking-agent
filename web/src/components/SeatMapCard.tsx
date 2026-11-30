@@ -3,22 +3,29 @@
 import { Fragment, useState } from "react";
 import {
   aisleGapAfter,
+  bandRange,
   cabinSections,
+  cheapestFirst,
   formatCardDate,
   formatPrice,
+  priceBand,
+  priceScale,
+  seatRowNumber,
   type CabinSection,
   type SeatMapCard,
   type SeatMapPick,
 } from "../lib/seatMap.ts";
 
+const BAND_GLYPHS = ["░", "▓", "█", "▮"];
+
 function pickLine(label: string, pick: SeatMapPick | null, currency: string): string | null {
   if (!pick) return null;
-  const row = Number(pick.seat_no.replace(/[A-F]$/, ""));
-  return `${label}  ${pick.seat_no}  ${formatPrice(pick.price, currency)}   ${pick.position}, row ${row}`;
+  return `${label}  ${pick.seat_no}  ${formatPrice(pick.price, currency)}   ${pick.position}, row ${seatRowNumber(pick.seat_no)}`;
 }
 
 function SeatGrid({ card, section }: { card: SeatMapCard; section: CabinSection }) {
   const gap = aisleGapAfter(section.letters);
+  const scale = priceScale(card.seats);
   return (
     <table className="seatmap-grid">
       <thead>
@@ -52,7 +59,7 @@ function SeatGrid({ card, section }: { card: SeatMapCard; section: CabinSection 
                   </td>
                 ) : cell.status === "available" ? (
                   <td
-                    className="seat available"
+                    className={`seat available${scale ? ` band-${priceBand(cell.price, scale)}` : ""}`}
                     aria-label={`Seat ${cell.seat_no}, ${cell.position}, ${cell.class}, ${formatPrice(cell.price, card.currency)}, available`}
                   >
                     {formatPrice(cell.price, card.currency)}
@@ -75,13 +82,63 @@ function SeatGrid({ card, section }: { card: SeatMapCard; section: CabinSection 
   );
 }
 
+function PriceLegend({ card }: { card: SeatMapCard }) {
+  const scale = priceScale(card.seats);
+  if (!scale) return <p className="seatmap-legend">✕ unavailable · no seats available</p>;
+  return (
+    <p className="seatmap-legend">
+      {BAND_GLYPHS.map((glyph, i) => {
+        const [lo, hi] = bandRange(i, scale);
+        return (
+          <span key={i} className={`legend-band band-${i}`}>
+            {glyph} {formatPrice(lo, card.currency)}–{formatPrice(hi, card.currency)}{" "}
+          </span>
+        );
+      })}
+      ✕ unavailable
+    </p>
+  );
+}
+
+function CheapestList({ card }: { card: SeatMapCard }) {
+  const seats = cheapestFirst(card.seats);
+  if (seats.length === 0) {
+    return <p className="seatmap-legend">No seats available on this flight.</p>;
+  }
+  return (
+    <table className="seatmap-list">
+      <thead>
+        <tr>
+          <th scope="col">Seat</th>
+          <th scope="col">Price</th>
+          <th scope="col">Position</th>
+          <th scope="col">Row</th>
+          <th scope="col">Cabin</th>
+        </tr>
+      </thead>
+      <tbody>
+        {seats.map((seat) => (
+          <tr key={seat.seat_no}>
+            <th scope="row">{seat.seat_no}</th>
+            <td>{formatPrice(seat.price, card.currency)}</td>
+            <td>{seat.position}</td>
+            <td>{seatRowNumber(seat.seat_no)}</td>
+            <td>{seat.class}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /**
- * Phase 1 of docs/SEAT_MAP_UX.md: collapsed summary block + collapsible map
- * with ✕ gaps. Rendered from the structured payload — the model never types
- * the seats or prices.
+ * Phases 1–2 of docs/SEAT_MAP_UX.md: collapsed summary + collapsible map
+ * with ✕ gaps, price heatmap (per-flight scale) + legend, and a
+ * cheapest-first list toggle. Rendered from the structured payload — the
+ * model never types the seats or prices. Selection/hold is Phase 3.
  */
 export default function SeatMapCard({ card }: { card: SeatMapCard }) {
-  const [expanded, setExpanded] = useState(false);
+  const [view, setView] = useState<"map" | "list" | null>(null);
   const { computed } = card;
   const currency = card.currency;
   const cabinLabel = card.cabin
@@ -123,15 +180,25 @@ export default function SeatMapCard({ card }: { card: SeatMapCard }) {
           ))}
         </ul>
       )}
-      <button
-        type="button"
-        className="seatmap-toggle"
-        onClick={() => setExpanded((v) => !v)}
-        aria-expanded={expanded}
-      >
-        {expanded ? "Hide map ▴" : "Show seat map ▾"}
-      </button>
-      {expanded && (
+      <div className="seatmap-views">
+        <button
+          type="button"
+          className="seatmap-toggle"
+          aria-pressed={view === "map"}
+          onClick={() => setView(view === "map" ? null : "map")}
+        >
+          {view === "map" ? "Hide map ▴" : "Show seat map ▾"}
+        </button>
+        <button
+          type="button"
+          className="seatmap-toggle"
+          aria-pressed={view === "list"}
+          onClick={() => setView(view === "list" ? null : "list")}
+        >
+          {view === "list" ? "Hide list ▴" : "Cheapest first ↕"}
+        </button>
+      </div>
+      {view === "map" && (
         <div className="seatmap-body">
           {sections.map((section) => (
             <section key={section.cabin} className="seatmap-cabin-section">
@@ -141,7 +208,12 @@ export default function SeatMapCard({ card }: { card: SeatMapCard }) {
               <SeatGrid card={card} section={section} />
             </section>
           ))}
-          <p className="seatmap-legend">✕ unavailable · prices are per seat</p>
+          <PriceLegend card={card} />
+        </div>
+      )}
+      {view === "list" && (
+        <div className="seatmap-body">
+          <CheapestList card={card} />
         </div>
       )}
     </div>

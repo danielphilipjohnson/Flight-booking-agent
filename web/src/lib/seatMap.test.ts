@@ -2,12 +2,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   aisleGapAfter,
+  bandRange,
   cabinSections,
+  cheapestFirst,
   formatCardDate,
   formatPrice,
   parseSeatMapPayload,
+  priceBand,
+  priceScale,
+  seatLetterOf,
   seatMapCardFromToolContent,
   seatMapGrid,
+  seatRowNumber,
+  PRICE_BANDS,
   type SeatMapCard,
   type SeatMapSeat,
 } from "./seatMap.ts";
@@ -134,4 +141,69 @@ test("seatMapCardFromToolContent parses persisted tool rows and ignores others",
 test("seat grid seat type round-trips through JSON (history re-render)", () => {
   const seat: SeatMapSeat = { seat_no: "12F", class: "economy", price: 74.3, fare_brand: "basic", status: "available", position: "window" };
   assert.deepEqual(parseSeatMapPayload(JSON.parse(JSON.stringify({ ...sampleCard(), seats: [seat] })))!.seats[0], seat);
+});
+
+test("seatRowNumber / seatLetterOf split seat numbers", () => {
+  assert.equal(seatRowNumber("12F"), 12);
+  assert.equal(seatLetterOf("12F"), "F");
+  assert.equal(seatRowNumber("bogus"), 999);
+  assert.equal(seatLetterOf("bogus"), "");
+});
+
+test("priceScale is per-flight over available seats only", () => {
+  const card = sampleCard();
+  const scale = priceScale(card.seats);
+  assert.ok(scale);
+  assert.equal(scale.min, 68.54, "min over available (held 3F and booked 1A excluded)");
+  assert.equal(scale.max, 79.88, "max over available only — booked 1A at 296.44 is out of scale");
+  const noneAvailable = priceScale(card.seats.map((s) => ({ ...s, status: "booked" as const })));
+  assert.equal(noneAvailable, null, "no available seats -> null scale");
+});
+
+test("priceBand maps prices into 4 clamped bands", () => {
+  const scale = { min: 10, max: 40 };
+  assert.equal(PRICE_BANDS, 4);
+  assert.equal(priceBand(10, scale), 0);
+  assert.equal(priceBand(17.49, scale), 0);
+  assert.equal(priceBand(17.5, scale), 1);
+  assert.equal(priceBand(25, scale), 2);
+  assert.equal(priceBand(32.5, scale), 3);
+  assert.equal(priceBand(40, scale), 3, "max clamps to the top band, never 4");
+  assert.equal(priceBand(5, scale), 0, "below-min clamps to band 0");
+  const flat = { min: 50, max: 50 };
+  assert.equal(priceBand(50, flat), 0, "zero span -> single band");
+});
+
+test("bandRange partitions [min, max] into 4 contiguous bands", () => {
+  const scale = { min: 10, max: 40 };
+  const ranges = [0, 1, 2, 3].map((i) => bandRange(i, scale));
+  assert.deepEqual(ranges, [
+    [10, 17.5],
+    [17.5, 25],
+    [25, 32.5],
+    [32.5, 40],
+  ]);
+  assert.equal(ranges[0]![0], scale.min);
+  assert.equal(ranges[3]![1], scale.max, "last band ends exactly at max");
+});
+
+test("cheapestFirst lists available seats sorted by price, row, letter", () => {
+  const card = sampleCard();
+  const list = cheapestFirst(card.seats);
+  assert.deepEqual(
+    list.map((s) => s.seat_no),
+    ["3D", "3C", "3A"],
+    "price order; held 3F and booked 1A excluded",
+  );
+  const ties: SeatMapSeat[] = [
+    { seat_no: "5B", class: "economy", price: 70, fare_brand: "basic", status: "available", position: "middle" },
+    { seat_no: "2A", class: "business", price: 70, fare_brand: "flex", status: "available", position: "window" },
+    { seat_no: "5A", class: "economy", price: 70, fare_brand: "basic", status: "available", position: "window" },
+  ];
+  assert.deepEqual(
+    cheapestFirst(ties).map((s) => s.seat_no),
+    ["2A", "5A", "5B"],
+    "ties break by row then letter (stable, no reshuffle)",
+  );
+  assert.deepEqual(cheapestFirst([{ seat_no: "1A", class: "business", price: 1, fare_brand: "flex", status: "held", position: "window" }]), []);
 });
