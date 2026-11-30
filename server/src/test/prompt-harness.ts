@@ -43,6 +43,9 @@ ok(prompt.includes("session"), "session-identity rule present");
 ok(prompt.includes("baggage"), "out-of-scope honesty rule present");
 ok(prompt.includes("can't price them"), "child/infant fare refusal rule present (S8)");
 ok(prompt.includes("EUR") && prompt.includes("approximate"), "EUR-only currency rule with approximate conversion present (S56)");
+ok(prompt.includes("side-by-side Markdown table"), "compare-offers table rule present (S47)");
+ok(prompt.includes("price, departure time, or convenience"), "criteria elicitation question present (S49)");
+ok(prompt.includes("minutes saved per euro"), "trade-off framing rule present (S50)");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const promptSource = await readFile(path.join(here, "..", "agent", "prompt.ts"), "utf8");

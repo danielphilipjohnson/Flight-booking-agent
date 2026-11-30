@@ -4,7 +4,7 @@ import { buildSystemPrompt } from "../agent/prompt.ts";
 import { extractActiveIds } from "../agent/context.ts";
 import { loadRouteBriefFrom } from "../db/routes.ts";
 import { createToolRegistry } from "../tools/registry.ts";
-import { iso } from "../tools/flights.ts";
+import { iso, pinnedOfferCount } from "../tools/flights.ts";
 import { uuidFor } from "../seed/generate.ts";
 import type { StoredMessage } from "../db/mongo.ts";
 import type { Queryable } from "../db/types.ts";
@@ -51,6 +51,7 @@ async function run(
   opts: {
     userMessage: string;
     userRef?: string;
+    sessionId?: string;
     script: Parameters<typeof fakeOllamaClient>[0];
     history?: StoredMessage[];
     context?: { maxMessages: number; compactThreshold: number; compact?: (p: string) => Promise<string> };
@@ -66,7 +67,11 @@ async function run(
     history: opts.history ?? [],
     userMessage: opts.userMessage,
     tools: e.registry.tools,
-    ctx: { userRef: opts.userRef ?? "ava", displayName: opts.userRef ?? "ava" },
+    ctx: {
+      userRef: opts.userRef ?? "ava",
+      displayName: opts.userRef ?? "ava",
+      ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
+    },
     ...(opts.maxIterations !== undefined ? { maxIterations: opts.maxIterations } : {}),
     ...(opts.context ? { context: opts.context } : {}),
     persist: async (msgs) => {
@@ -276,6 +281,22 @@ await scenario("context management: window + ID-preserving compaction, storage u
     "no dangling tool result at the window edge",
   );
   ok(persisted.length === 2 && persisted[0]!.role === "user" && persisted[1]!.role === "assistant", "persist got every new turn — compaction only trims what is SENT to the model, storage stays append-only");
+});
+
+await scenario("compare: pinned offers feed a side-by-side comparison (S47/S50 plumbing)", async () => {
+  const e = await env();
+  const { result } = await run(e, {
+    userMessage: "flights LHR to LIS tomorrow, then compare option 1 and option 3",
+    sessionId: "eval-cmp",
+    script: [
+      toolCallChunks("c1", "search_flights", [`{"origin":"LHR","destination":"LIS","date":"${TOMORROW}"}`]),
+      textChunks("| Option | Price | Departs |\n| 1 | €68.54 | 07:00 |\n| 3 | €74.30 | 18:40 |\n\nI'd pick option 1: €5.76 cheaper and the later one saves 0 minutes per euro."),
+    ],
+  });
+  ok(result.toolTrace[0]!.name === "search_flights" && result.toolTrace[0]!.status === "ok", "search ran first and succeeded");
+  ok(pinnedOfferCount("eval-cmp") === 3, "offers pinned to the session so 'option 1/3' resolve");
+  ok(result.reply.includes("| Option |") && result.reply.includes("€68.54"), "comparison rendered as a Markdown table in the bubble (S47)");
+  ok(result.reply.includes("per euro"), "trade-off framed explicitly (S50)");
 });
 
 await scenario("iteration cap: runaway tool loop stops safely", async () => {
