@@ -23,7 +23,17 @@ function pickLine(label: string, pick: SeatMapPick | null, currency: string): st
   return `${label}  ${pick.seat_no}  ${formatPrice(pick.price, currency)}   ${pick.position}, row ${seatRowNumber(pick.seat_no)}`;
 }
 
-function SeatGrid({ card, section }: { card: SeatMapCard; section: CabinSection }) {
+function SeatGrid({
+  card,
+  section,
+  selected,
+  onSelectSeat,
+}: {
+  card: SeatMapCard;
+  section: CabinSection;
+  selected: string | null;
+  onSelectSeat?: (seatNo: string) => void;
+}) {
   const gap = aisleGapAfter(section.letters);
   const scale = priceScale(card.seats);
   return (
@@ -59,10 +69,17 @@ function SeatGrid({ card, section }: { card: SeatMapCard; section: CabinSection 
                   </td>
                 ) : cell.status === "available" ? (
                   <td
-                    className={`seat available${scale ? ` band-${priceBand(cell.price, scale)}` : ""}`}
-                    aria-label={`Seat ${cell.seat_no}, ${cell.position}, ${cell.class}, ${formatPrice(cell.price, card.currency)}, available`}
+                    className={`seat available${scale ? ` band-${priceBand(cell.price, scale)}` : ""}${selected === cell.seat_no ? " selected" : ""}`}
                   >
-                    {formatPrice(cell.price, card.currency)}
+                    <button
+                      type="button"
+                      className="seat-btn"
+                      aria-pressed={selected === cell.seat_no}
+                      aria-label={`Select seat ${cell.seat_no}, ${cell.position}, ${cell.class}, ${formatPrice(cell.price, card.currency)}, available`}
+                      onClick={() => onSelectSeat?.(cell.seat_no)}
+                    >
+                      {formatPrice(cell.price, card.currency)}
+                    </button>
                   </td>
                 ) : (
                   <td
@@ -137,8 +154,15 @@ function CheapestList({ card }: { card: SeatMapCard }) {
  * cheapest-first list toggle. Rendered from the structured payload — the
  * model never types the seats or prices. Selection/hold is Phase 3.
  */
-export default function SeatMapCard({ card }: { card: SeatMapCard }) {
+export default function SeatMapCard({
+  card,
+  onSelectSeat,
+}: {
+  card: SeatMapCard;
+  onSelectSeat?: (seatNo: string) => void;
+}) {
   const [view, setView] = useState<"map" | "list" | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const { computed } = card;
   const currency = card.currency;
   const cabinLabel = card.cabin
@@ -180,6 +204,11 @@ export default function SeatMapCard({ card }: { card: SeatMapCard }) {
           ))}
         </ul>
       )}
+      {selected && (
+        <p className="seatmap-selected" role="status">
+          Selected {selected} — the composer is prefilled; press Send to propose the hold.
+        </p>
+      )}
       <div className="seatmap-views">
         <button
           type="button"
@@ -205,7 +234,15 @@ export default function SeatMapCard({ card }: { card: SeatMapCard }) {
               <h4 className="seatmap-cabin">
                 {section.cabin} · rows {section.rows[0]}–{section.rows[1]}
               </h4>
-              <SeatGrid card={card} section={section} />
+              <SeatGrid
+                card={card}
+                section={section}
+                selected={selected}
+                onSelectSeat={(seatNo) => {
+                  setSelected(seatNo);
+                  onSelectSeat?.(seatNo);
+                }}
+              />
             </section>
           ))}
           <PriceLegend card={card} />
