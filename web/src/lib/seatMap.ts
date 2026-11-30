@@ -23,6 +23,13 @@ export interface SeatMapPick {
   position: SeatMapPosition;
 }
 
+export interface SeatMapPair {
+  row: number;
+  seats: [string, string];
+  combined_price: number;
+  pair_type: string;
+}
+
 export interface SeatMapCard {
   kind: "seat_map";
   flight_id: string;
@@ -43,6 +50,7 @@ export interface SeatMapCard {
     cheapest_overall: SeatMapPick | null;
     cheapest_window: SeatMapPick | null;
     cheapest_aisle: SeatMapPick | null;
+    pairs?: SeatMapPair[];
   };
 }
 
@@ -126,6 +134,16 @@ export function parseSeatMapPayload(payload: unknown): SeatMapCard | null {
   const c = (p.computed ?? {}) as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const pick = (v: unknown) => (isPick(v) ? v : null);
+  const pairs = Array.isArray(c.pairs)
+    ? c.pairs.filter(
+        (x): x is SeatMapPair =>
+          !!x &&
+          typeof x === "object" &&
+          typeof (x as SeatMapPair).row === "number" &&
+          Array.isArray((x as SeatMapPair).seats) &&
+          typeof (x as SeatMapPair).combined_price === "number",
+      )
+    : undefined;
   return {
     kind: "seat_map",
     flight_id: p.flight_id,
@@ -149,8 +167,21 @@ export function parseSeatMapPayload(payload: unknown): SeatMapCard | null {
       cheapest_overall: pick(c.cheapest_overall),
       cheapest_window: pick(c.cheapest_window),
       cheapest_aisle: pick(c.cheapest_aisle),
+      ...(pairs ? { pairs } : {}),
     },
   };
+}
+
+/** "held until 14:52" — HH:MM UTC from an ISO expiry. */
+export function formatHoldExpiry(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "UTC",
+  }).format(date);
 }
 
 /** Parse a persisted tool-message content string into a card, if it is one. */

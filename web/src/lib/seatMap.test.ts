@@ -8,6 +8,7 @@ import {
   cheapestFirst,
   computePicks,
   formatCardDate,
+  formatHoldExpiry,
   formatPrice,
   parseSeatMapPayload,
   priceBand,
@@ -150,6 +151,30 @@ test("seatRowNumber / seatLetterOf split seat numbers", () => {
   assert.equal(seatLetterOf("12F"), "F");
   assert.equal(seatRowNumber("bogus"), 999);
   assert.equal(seatLetterOf("bogus"), "");
+});
+
+test("formatHoldExpiry renders HH:MM UTC", () => {
+  assert.equal(formatHoldExpiry("2026-11-27T14:58:00.000Z"), "14:58");
+  assert.equal(formatHoldExpiry("garbage"), "");
+});
+
+test("parseSeatMapPayload keeps validated computed.pairs (Phase 4)", () => {
+  const card = sampleCard() as unknown as Record<string, unknown>;
+  const withPairs = {
+    ...card,
+    computed: {
+      ...(card.computed as object),
+      pairs: [
+        { row: 5, seats: ["5D", "5E"], combined_price: 142.58, pair_type: "aisle+middle" },
+        { row: "x", seats: ["5D"], combined_price: "no" },
+      ],
+    },
+  };
+  const parsed = parseSeatMapPayload(withPairs);
+  assert.ok(parsed);
+  assert.equal(parsed.computed.pairs?.length, 1, "malformed pair entries dropped, valid kept");
+  assert.equal(parsed.computed.pairs?.[0]?.seats.join("+"), "5D+5E");
+  assert.equal(parseSeatMapPayload(card)?.computed.pairs, undefined, "pairs optional");
 });
 
 test("priceScale is per-flight over available seats only", () => {

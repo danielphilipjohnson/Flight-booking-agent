@@ -7,12 +7,14 @@ import {
   cabinSections,
   cheapestFirst,
   formatCardDate,
+  formatHoldExpiry,
   formatPrice,
   priceBand,
   priceScale,
   seatRowNumber,
   type CabinSection,
   type SeatMapCard,
+  type SeatMapPair,
   type SeatMapPick,
 } from "../lib/seatMap.ts";
 
@@ -83,11 +85,15 @@ function SeatGrid({
                   </td>
                 ) : (
                   <td
-                    className="seat taken"
-                    title={cell.status}
-                    aria-label={`Seat ${cell.seat_no}, ${cell.position}, ${cell.status}`}
+                    className={`seat taken${cell.status === "held" ? " held" : ""}`}
+                    title={
+                      cell.status === "held" && cell.hold_expires_at
+                        ? `held until ${formatHoldExpiry(cell.hold_expires_at)} UTC`
+                        : cell.status
+                    }
+                    aria-label={`Seat ${cell.seat_no}, ${cell.position}, ${cell.status}${cell.status === "held" && cell.hold_expires_at ? ` until ${formatHoldExpiry(cell.hold_expires_at)} UTC` : ""}`}
                   >
-                    ✕
+                    {cell.status === "held" ? "◐" : "✕"}
                   </td>
                 )}
               </Fragment>
@@ -114,6 +120,35 @@ function PriceLegend({ card }: { card: SeatMapCard }) {
       })}
       ✕ unavailable
     </p>
+  );
+}
+
+function PairsView({ card }: { card: SeatMapCard }) {
+  const pairs = card.computed.pairs ?? [];
+  if (pairs.length === 0) {
+    return <p className="seatmap-legend">No adjacent available pairs on this flight.</p>;
+  }
+  return (
+    <table className="seatmap-list">
+      <thead>
+        <tr>
+          <th scope="col">Row</th>
+          <th scope="col">Seats</th>
+          <th scope="col">Combined</th>
+          <th scope="col">Pair</th>
+        </tr>
+      </thead>
+      <tbody>
+        {pairs.map((pair: SeatMapPair) => (
+          <tr key={`${pair.row}-${pair.seats.join("+")}`}>
+            <th scope="row">{pair.row}</th>
+            <td>{pair.seats.join(" + ")}</td>
+            <td>{formatPrice(pair.combined_price, card.currency)}</td>
+            <td>{pair.pair_type}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -149,10 +184,11 @@ function CheapestList({ card }: { card: SeatMapCard }) {
 }
 
 /**
- * Phases 1–2 of docs/SEAT_MAP_UX.md: collapsed summary + collapsible map
- * with ✕ gaps, price heatmap (per-flight scale) + legend, and a
- * cheapest-first list toggle. Rendered from the structured payload — the
- * model never types the seats or prices. Selection/hold is Phase 3.
+ * Phases 1–4 of docs/SEAT_MAP_UX.md: collapsed summary + collapsible map
+ * with ✕ gaps, price heatmap (per-flight scale) + legend, cheapest-first
+ * list toggle, click-to-select + hold prefill (Phase 3), and a "for 2
+ * together" pairs view with held ◐ expiry markers (Phase 4). Rendered
+ * from the structured payload — the model never types seats or prices.
  */
 export default function SeatMapCard({
   card,
@@ -161,7 +197,7 @@ export default function SeatMapCard({
   card: SeatMapCard;
   onSelectSeat?: (seatNo: string) => void;
 }) {
-  const [view, setView] = useState<"map" | "list" | null>(null);
+  const [view, setView] = useState<"map" | "list" | "pairs" | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const { computed } = card;
   const currency = card.currency;
@@ -226,6 +262,14 @@ export default function SeatMapCard({
         >
           {view === "list" ? "Hide list ▴" : "Cheapest first ↕"}
         </button>
+        <button
+          type="button"
+          className="seatmap-toggle"
+          aria-pressed={view === "pairs"}
+          onClick={() => setView(view === "pairs" ? null : "pairs")}
+        >
+          {view === "pairs" ? "Hide pairs ▴" : "For 2 together 👥"}
+        </button>
       </div>
       {view === "map" && (
         <div className="seatmap-body">
@@ -251,6 +295,11 @@ export default function SeatMapCard({
       {view === "list" && (
         <div className="seatmap-body">
           <CheapestList card={card} />
+        </div>
+      )}
+      {view === "pairs" && (
+        <div className="seatmap-body">
+          <PairsView card={card} />
         </div>
       )}
     </div>

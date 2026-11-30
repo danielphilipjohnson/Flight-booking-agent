@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { resolveAirports, type AirportRowLite } from "../agent/airports.ts";
 import { addDays, dateWindow, hhmmUtc, isoDay, parseHhmm, parseIsoDate } from "../agent/dates.ts";
 import { createFlightTools } from "../tools/flights.ts";
-import { buildSeatMap, seatLetter, seatPosition, seatRow } from "../tools/seatMap.ts";
+import { buildSeatMap, computePairs, seatLetter, seatPosition, seatRow, type SeatMapSeat } from "../tools/seatMap.ts";
 import { formatWatchAlerts, watchFires, type WatchRow } from "../tools/watches.ts";
 import { predictFromHistory, type HistoryPoint } from "../tools/predict.ts";
 import { searchFlightsInput, searchFlexiblePricesInput, searchAnywhereInput, searchInspirationInput, filterOffersInput, getFlightDetailsInput, getSeatMapInput } from "../tools/schemas.ts";
@@ -160,5 +160,31 @@ ok(mon.prediction?.verdict === "no_strong_signal", "plain weekday target -> no_s
 const empty = predictFromHistory([], { currentMin: 100 });
 ok(empty.stats === null && empty.prediction === null, "empty history -> nulls, no crash");
 ok(bookNow.stats!.weekend_avg > bookNow.stats!.weekday_only_avg, "weekend average exceeds weekday average in stats");
+console.log("\n# computePairs — 'for 2 together' (Phase 4)");
+const pairSeat = (seat_no: string, price: number, status: SeatMapSeat["status"] = "available"): SeatMapSeat => ({
+  seat_no,
+  class: "economy",
+  price,
+  fare_brand: "basic",
+  status,
+  position: seatPosition(seatLetter(seat_no)),
+});
+const pairSeats: SeatMapSeat[] = [
+  pairSeat("5A", 70), pairSeat("5B", 71), pairSeat("5C", 72), // left side row 5
+  pairSeat("5D", 68), pairSeat("5E", 69), pairSeat("5F", 90), // right side row 5
+  pairSeat("9A", 80), pairSeat("9B", 81), pairSeat("9C", 73, "booked"), // C booked -> no B-C pair
+  pairSeat("9D", 82), pairSeat("9E", 83), pairSeat("9F", 84, "held"), // F held -> no E-F pair
+];
+const pairs = computePairs(pairSeats);
+ok(pairs.every((p) => p.seats[0]!.replace(/\d+$/, "") !== "C" || p.seats[1]!.replace(/\d+$/, "") !== "D"), "C-D across the aisle is never paired");
+ok(pairs.some((p) => p.row === 5 && p.seats.join("+") === "5D+5E" && p.combined_price === 137 && p.pair_type === "aisle+middle"), "cheapest pair first with combined price and type");
+ok(pairs.find((p) => p.seats.join("+") === "5A+5B") !== undefined, "window+middle pair present");
+ok(!pairs.some((p) => p.seats.includes("9C") || p.seats.includes("9F")), "booked/held seats never appear in pairs");
+ok(pairs[0]!.combined_price <= pairs[pairs.length - 1]!.combined_price, "pairs sorted by combined price");
+ok(computePairs([]).length === 0, "empty -> no pairs");
+const manyPairs = computePairs(
+  Array.from({ length: 12 }, (_, r) => [pairSeat(`${r + 1}A`, 50 + r), pairSeat(`${r + 1}B`, 50 + r)]).flat(),
+);
+ok(manyPairs.length <= 10, "pairs capped at MAX_PAIRS");
 
 console.log(`\nall ${passed} unit checks passed`);

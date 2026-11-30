@@ -23,12 +23,21 @@ export interface SeatMapPick {
   position: SeatPosition;
 }
 
+export interface SeatMapPair {
+  row: number;
+  seats: [string, string];
+  combined_price: number;
+  pair_type: string;
+}
+
 export interface SeatMapComputed {
   available: number;
   min_price: number | null;
   cheapest_overall: SeatMapPick | null;
   cheapest_window: SeatMapPick | null;
   cheapest_aisle: SeatMapPick | null;
+  /** Contiguous same-row available pairs (same side of the aisle), cheapest first. */
+  pairs: SeatMapPair[];
 }
 
 export interface SeatMapPayload {
@@ -85,6 +94,42 @@ function cheapestBy(
     if (!best || seat.price < best.price) best = seat;
   }
   return best ? toPick(best) : null;
+}
+
+/** The two sides of the aisle in the 3-3 layout; C-D across the aisle is not "together". */
+const AISLE_SIDES: string[][] = [
+  ["A", "B", "C"],
+  ["D", "E", "F"],
+];
+
+export const MAX_PAIRS = 10;
+
+/**
+ * "For 2 together" (Phase 4): contiguous same-row available pairs within one
+ * side of the aisle, cheapest first, capped.
+ */
+export function computePairs(seats: SeatMapSeat[]): SeatMapPair[] {
+  const available = seats.filter((s) => s.status === "available");
+  const byNo = new Map(available.map((s) => [s.seat_no, s]));
+  const pairs: SeatMapPair[] = [];
+  const rows = [...new Set(available.map((s) => seatRow(s.seat_no)))];
+  for (const row of rows) {
+    for (const side of AISLE_SIDES) {
+      for (let i = 0; i < side.length - 1; i += 1) {
+        const a = byNo.get(`${row}${side[i]}`);
+        const b = byNo.get(`${row}${side[i + 1]}`);
+        if (!a || !b) continue;
+        pairs.push({
+          row,
+          seats: [a.seat_no, b.seat_no],
+          combined_price: Math.round((a.price + b.price) * 100) / 100,
+          pair_type: `${a.position}+${b.position}`,
+        });
+      }
+    }
+  }
+  pairs.sort((x, y) => x.combined_price - y.combined_price || x.row - y.row);
+  return pairs.slice(0, MAX_PAIRS);
 }
 
 export interface SeatMapFlightInfo {
@@ -160,6 +205,7 @@ export function buildSeatMap(opts: {
       cheapest_overall: cheapestBy(available, () => true),
       cheapest_window: cheapestBy(available, (s) => s.position === "window"),
       cheapest_aisle: cheapestBy(available, (s) => s.position === "aisle"),
+      pairs: computePairs(seats),
     },
   };
 }

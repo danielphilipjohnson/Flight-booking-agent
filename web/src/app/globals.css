@@ -771,3 +771,7 @@ main.chat footer input {
   color: #7dd3fc;
   font-size: 0.78rem;
 }
+/* Seat-map Phase 4: held-seat ◐ marker */
+.seatmap-grid .seat.held {
+  color: #fcd34d;
+}

@@ -155,6 +155,7 @@ const seatMap = (await byName("get_seat_map").run({ flight_id: selloutId } as ne
     cheapest_overall: { seat_no: string; price: number } | null;
     cheapest_window: { seat_no: string; price: number } | null;
     cheapest_aisle: { seat_no: string; price: number } | null;
+    pairs: { row: number; seats: [string, string]; combined_price: number; pair_type: string }[];
   };
 };
 ok(seatMap.kind === "seat_map" && seatMap.flight_no === data.selloutFlightNo, "payload is a seat_map for the requested flight");
@@ -180,6 +181,24 @@ ok(bizMap.cabin === "business" && bizMap.seats.length === 12 && bizMap.seats.eve
 ok(bizMap.computed.available === 0 && bizMap.computed.cheapest_overall === null, "sold-out cabin -> zero available, null picks");
 const missingMap = (await byName("get_seat_map").run({ flight_id: uuidFor("nope") } as never, ctx)) as { error: string };
 ok(typeof missingMap.error === "string" && missingMap.error.includes("no flight"), "unknown flight_id -> clean error, no payload");
+ok(Array.isArray(seatMap.computed.pairs), "payload carries computed.pairs for the 'for 2 together' view");
+ok(seatMap.computed.pairs.every((p) => p.seats.length === 2 && p.seats[0]!.slice(1) !== undefined), "pairs are seat pairs");
+ok(
+  seatMap.computed.pairs.every((p) => {
+    const [a, b] = p.seats;
+    const la = a!.replace(/^\d+/, "");
+    const lb = b!.replace(/^\d+/, "");
+    return !((la === "C" && lb === "D") || (la === "D" && lb === "C"));
+  }),
+  "no pair crosses the aisle (C-D)",
+);
+ok(
+  seatMap.computed.pairs.every((p) => {
+    const seats = seatMap.seats.filter((s) => p.seats.includes(s.seat_no));
+    return seats.length === 2 && seats.every((s) => s.status === "available");
+  }),
+  "pairs contain only available seats",
+);
 
 console.log("\n# price watches (S51-S52): track_price / list_price_watches / remove_price_watch");
 const avaWatchCtx = { userRef: "ava", sessionId: "watch-session" };
