@@ -1,10 +1,12 @@
 # Seat map & price display — design sketch
 
-Status: **Phase 1 shipped** — structured `get_seat_map` payload streamed over
-SSE and persisted in history, rendered as a summary block + collapsible map
-with ✕ gaps (`web/src/components/SeatMapCard.tsx`). Phases 2–5 below remain
-open (heatmap, cheapest-first toggle, selection/hold, structured history is
-already in place via the payload).
+Status: **Phases 1–2 shipped** — structured `get_seat_map` payload streamed over
+SSE and persisted in history; the chat card (`web/src/components/SeatMapCard.tsx`)
+renders a summary block + collapsible map with ✕ gaps (Phase 1) plus a per-flight
+4-band price heatmap with legend and a cheapest-first list toggle (Phase 2).
+Documented in README ("Seat map card"). Phases 3–4 remain open (selection + hold
+from the card, "for 2 together" + held-expiry markers). Phase 5 (structured
+payload in history, re-rendered on reopen) already shipped with Phase 1.
 
 ## The problem
 

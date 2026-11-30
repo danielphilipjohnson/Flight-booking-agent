@@ -70,6 +70,16 @@ const SEAT_NO = /^(\d+)([A-F])$/;
 const STATUSES: SeatMapStatus[] = ["available", "held", "booked"];
 const POSITIONS: SeatMapPosition[] = ["window", "aisle", "middle"];
 
+export function seatRowNumber(seatNo: string): number {
+  const match = SEAT_NO.exec(seatNo);
+  return match ? Number(match[1]) : 999;
+}
+
+export function seatLetterOf(seatNo: string): string {
+  const match = SEAT_NO.exec(seatNo);
+  return match ? match[2] ?? "" : "";
+}
+
 function isPick(value: unknown): value is SeatMapPick {
   if (!value || typeof value !== "object") return false;
   const p = value as Record<string, unknown>;
@@ -193,14 +203,10 @@ export function cabinSections(card: SeatMapCard): CabinSection[] {
   const order = [...byCabin.keys()].sort((a, b) => (a === "business" ? -1 : b === "business" ? 1 : a.localeCompare(b)));
   return order.map((cabin) => {
     const seats = byCabin.get(cabin)!;
-    const letters = [...new Set(seats.map((s) => s.seat_no.replace(/^\d+/, "")))].sort();
-    const rowNums = seats.map((s) => Number(s.seat_no.replace(/[A-F]$/, "")));
-    return {
-      cabin,
-      letters,
-      rows: [Math.min(...rowNums), Math.max(...rowNums)] as [number, number],
-      grid: seatMapGrid(seats, letters, [Math.min(...rowNums), Math.max(...rowNums)]),
-    };
+    const letters = [...new Set(seats.map((s) => seatLetterOf(s.seat_no)))].sort();
+    const rowNums = seats.map((s) => seatRowNumber(s.seat_no));
+    const rows: [number, number] = [Math.min(...rowNums), Math.max(...rowNums)];
+    return { cabin, letters, rows, grid: seatMapGrid(seats, letters, rows) };
   });
 }
 
@@ -208,4 +214,57 @@ export function cabinSections(card: SeatMapCard): CabinSection[] {
 export function aisleGapAfter(letters: string[]): number {
   const idx = letters.indexOf("C");
   return idx >= 0 ? idx : Math.floor(letters.length / 2) - 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 2: price heatmap scale + cheapest-first list (client-side    */
+/* derived from the payload, per docs/SEAT_MAP_UX.md)                  */
+/* ------------------------------------------------------------------ */
+
+export const PRICE_BANDS = 4;
+
+export interface PriceScale {
+  min: number;
+  max: number;
+}
+
+/** Per-flight scale over available seats only; null when nothing is available. */
+export function priceScale(seats: SeatMapSeat[]): PriceScale | null {
+  const prices = seats
+    .filter((s) => s.status === "available")
+    .map((s) => s.price)
+    .filter((p) => Number.isFinite(p));
+  if (prices.length === 0) return null;
+  return { min: Math.min(...prices), max: Math.max(...prices) };
+}
+
+/** Band 0 = cheapest … band PRICE_BANDS-1 = most expensive. */
+export function priceBand(price: number, scale: PriceScale): number {
+  const span = scale.max - scale.min;
+  if (span <= 0) return 0;
+  const idx = Math.floor(((price - scale.min) / span) * PRICE_BANDS);
+  return Math.min(PRICE_BANDS - 1, Math.max(0, idx));
+}
+
+/** Inclusive [lo, hi] display range of band i for the legend. */
+export function bandRange(i: number, scale: PriceScale): [number, number] {
+  const span = scale.max - scale.min;
+  const lo = scale.min + (span * i) / PRICE_BANDS;
+  const hi = i === PRICE_BANDS - 1 ? scale.max : scale.min + (span * (i + 1)) / PRICE_BANDS;
+  return [lo, hi];
+}
+
+/**
+ * Cheapest-first view: available seats only, stable sort by price, then row,
+ * then letter — repeated opens never reshuffle.
+ */
+export function cheapestFirst(seats: SeatMapSeat[]): SeatMapSeat[] {
+  return seats
+    .filter((s) => s.status === "available")
+    .sort(
+      (a, b) =>
+        a.price - b.price ||
+        seatRowNumber(a.seat_no) - seatRowNumber(b.seat_no) ||
+        seatLetterOf(a.seat_no).localeCompare(seatLetterOf(b.seat_no)),
+    );
 }

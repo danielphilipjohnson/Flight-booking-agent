@@ -198,6 +198,24 @@ Confirm/Decline gate, and only `POST /api/tools/:name/confirm` executes the tool
 - `cancel_booking(booking_id)` — ownership re-checked in SQL; idempotent refusal if
   already cancelled; releases the seat to `available`.
 
+## Seat map card (web UI)
+
+When the agent calls `get_seat_map`, the SSE `tool` event carries the structured
+payload and the chat renders a card under the assistant message. The payload is
+persisted in history, so reopening the conversation redraws the same card:
+
+- **Collapsed summary**: cabin · flight · route · date, "N available · from €X",
+  plus derived cheapest overall/window/aisle picks.
+- **Show seat map**: per-cabin grid — rows never collapse (`✕` marks
+  unavailable/absent seats), aisle gap after column C, prices always printed,
+  with a 4-band per-flight heatmap tint and legend (Phase 2).
+- **Cheapest first**: available seats sorted by price, then row, then letter
+  (stable across opens).
+
+All views are derived client-side from the payload — the model never retypes
+seats or prices. Seat selection + hold from the card is planned next
+(docs/SEAT_MAP_UX.md, Phases 3–4).
+
 ## Context management (Phase 4)
 
 The agent loop owns context management (`server/src/agent/context.ts`), in two layers

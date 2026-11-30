@@ -707,3 +707,45 @@ main.chat footer input {
   color: #8b93a5;
   font-size: 0.72rem;
 }
+
+/* Seat-map Phase 2: heatmap bands, legend, cheapest-first list, view toggles */
+.seatmap-views {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.seatmap-toggle[aria-pressed="true"] {
+  border-color: #7dd3fc;
+  color: #7dd3fc;
+}
+
+.seatmap-grid .seat.available.band-0 { background: #14532d; color: #bbf7d0; }
+.seatmap-grid .seat.available.band-1 { background: #3f6212; color: #d9f99d; }
+.seatmap-grid .seat.available.band-2 { background: #713f12; color: #fde68a; }
+.seatmap-grid .seat.available.band-3 { background: #7f1d1d; color: #fecaca; }
+
+.seatmap-legend .legend-band {
+  margin-right: 0.6rem;
+  white-space: nowrap;
+}
+
+.seatmap-legend .legend-band.band-0 { color: #bbf7d0; }
+.seatmap-legend .legend-band.band-1 { color: #d9f99d; }
+.seatmap-legend .legend-band.band-2 { color: #fde68a; }
+.seatmap-legend .legend-band.band-3 { color: #fecaca; }
+
+.seatmap-list {
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.seatmap-list th,
+.seatmap-list td {
+  padding: 0.2rem 0.5rem;
+  text-align: left;
+}
+
+.seatmap-list tbody tr:nth-child(odd) {
+  background: #131a26;
+}
