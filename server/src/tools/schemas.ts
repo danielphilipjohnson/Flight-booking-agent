@@ -123,6 +123,20 @@ export const getPricePredictionInput = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD").optional().describe("Target date whose weekday average is compared"),
 });
 
+export const searchMultiCityInput = z.object({
+  legs: z
+    .array(
+      z.object({
+        origin: z.string().min(2).max(40).describe("IATA code or city name"),
+        destination: z.string().min(2).max(40).describe("IATA code or city name"),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD"),
+      }),
+    )
+    .min(2)
+    .max(5)
+    .describe("Ordered leg list, e.g. London->Paris on Dec 5 then Paris->Barcelona on Dec 8"),
+});
+
 export const listMyBookingsInput = z.object({});
 
 export type SearchFlightsArgs = z.infer<typeof searchFlightsInput>;

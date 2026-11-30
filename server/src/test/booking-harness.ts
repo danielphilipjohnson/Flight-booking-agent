@@ -41,8 +41,8 @@ const avaCountBaseline = (await myBookings("ava")).n;
 console.log("\n# registry shape");
 ok(registry.tools.length >= 13, "read + write tools registered (count grows as tools are added)");
 ok(
-  ["hold_seat", "create_booking", "cancel_booking", "get_seat_map", "track_price", "list_price_watches", "remove_price_watch", "get_price_prediction"].every((n) => registry.byName(n) !== undefined),
-  "write tools + card tool registered",
+  ["hold_seat", "create_booking", "cancel_booking", "get_seat_map", "track_price", "list_price_watches", "remove_price_watch", "get_price_prediction", "search_multi_city"].every((n) => registry.byName(n) !== undefined),
+  "write tools + card/watch/prediction/multi-city tools registered",
 );
 const writeTools = registry.tools.filter((t) => t.requiresConfirmation);
 ok(writeTools.map((t) => t.name).sort().join(",") === "cancel_booking,create_booking,hold_seat", "exactly the 3 write tools are confirm-gated");

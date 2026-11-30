@@ -48,10 +48,10 @@ ok((window7.end.getTime() - window7.start.getTime()) / 86_400_000 === 7, "window
 console.log("\n# tool schemas");
 const stubDb = { query: async () => ({ rows: [] }) } as never;
 const tools: ToolDef[] = createFlightTools(stubDb);
-ok(tools.length === 10, "ten flight tools registered");
+ok(tools.length === 11, "eleven flight tools registered");
 const byName = new Map(tools.map((t) => [t.name, t]));
 ok(
-  ["search_flights", "find_first_available_flight", "get_flight_details", "list_available_seats", "get_seat_map", "search_flexible_prices", "search_anywhere", "search_inspiration", "filter_offers", "list_my_bookings"].every(
+  ["search_flights", "search_multi_city", "find_first_available_flight", "get_flight_details", "list_available_seats", "get_seat_map", "search_flexible_prices", "search_anywhere", "search_inspiration", "filter_offers", "list_my_bookings"].every(
     (n) => byName.has(n),
   ),
   "tool names cover the funnel-top feature set",

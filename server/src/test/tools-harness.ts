@@ -7,6 +7,7 @@ import { createPredictionTools } from "../tools/predict.ts";
 import {
   findFirstAvailableFlightInput,
   searchFlightsInput,
+  searchMultiCityInput,
   type ToolDef,
 } from "../tools/schemas.ts";
 
@@ -248,6 +249,47 @@ const predBad = (await byName("get_price_prediction").run(
   ctx,
 )) as { error?: string };
 ok(typeof predBad.error === "string" && predBad.error.includes("Tokyo"), "unknown place -> clean error");
+console.log("\n# search_multi_city (S19-S23)");
+const mcCtx = { userRef: "ava", sessionId: "mc-session" };
+const mc = (await byName("search_multi_city").run({
+  legs: [
+    { origin: "LHR", destination: "LIS", date: tomorrow },
+    { origin: "LIS", destination: "LHR", date: day2 },
+  ],
+} as never, mcCtx)) as {
+  legs: { leg: number; origin: string; destination: string; results: { flight_no: string }[]; min_price?: number; error?: string; empty_leg?: boolean; note?: string }[];
+  total_from: number | null;
+  note?: string;
+};
+ok(mc.legs.length === 2 && mc.legs.every((l) => l.results.length === 3), "2-leg itinerary returns the 3 daily waves per leg");
+ok(typeof mc.total_from === "number" && mc.total_from > 0, "total_from sums the per-leg cheapest");
+ok(mc.legs.every((l) => typeof l.min_price === "number"), "each leg carries its own min_price");
+ok(pinnedOfferCount("mc-session") === 6, "multi-city search pins all legs to the session");
+const mcBad = (await byName("search_multi_city").run({
+  legs: [
+    { origin: "LHR", destination: "LIS", date: tomorrow },
+    { origin: "LIS", destination: "Barcelona", date: day2 },
+  ],
+} as never, mcCtx)) as typeof mc;
+ok(mcBad.total_from === null, "S21: a failing leg nulls the total — no silent partial total");
+ok(typeof mcBad.legs[1]!.error === "string" && mcBad.legs[1]!.error!.includes("No route connects"), "S21: nonexistent route leg reports which leg fails and why");
+ok(typeof mcBad.note === "string", "top-level note tells the model to name the failing leg and suggest reordering");
+const mcNoService = (await byName("search_multi_city").run({
+  legs: [
+    { origin: "LHR", destination: "LIS", date: "2026-12-15" },
+    { origin: "LIS", destination: "LHR", date: day2 },
+  ],
+} as never, mcCtx)) as typeof mc;
+ok(mcNoService.legs[0]!.empty_leg === true && mcNoService.legs[0]!.note!.includes("no service"), "route exists but no service that date -> empty_leg, distinct from no-route");
+const mcUnknown = (await byName("search_multi_city").run({
+  legs: [
+    { origin: "LHR", destination: "Tokyo", date: tomorrow },
+    { origin: "LIS", destination: "LHR", date: day2 },
+  ],
+} as never, mcCtx)) as typeof mc;
+ok(typeof mcUnknown.legs[0]!.error === "string" && mcUnknown.legs[0]!.error!.includes("Tokyo"), "unknown place in a leg -> per-leg error naming the place");
+ok(!searchMultiCityInput.safeParse({ legs: [{ origin: "LHR", destination: "LIS", date: "2026-11-21" }] }).success, "single-leg itinerary rejected (min 2 legs)");
+ok(!searchMultiCityInput.safeParse({ legs: [{ origin: "LHR", destination: "LIS", date: "friday" }, { origin: "LIS", destination: "LHR", date: "2026-11-22" }] }).success, "bad leg date rejected");
 
 console.log("\n# list_my_bookings (session-scoped)");
 const avaBookings = (await byName("list_my_bookings").run({} as never, { userRef: "ava" })) as { bookings: { seat_no: string; flight_no: string; status: string }[] };
