@@ -268,3 +268,39 @@ export function cheapestFirst(seats: SeatMapSeat[]): SeatMapSeat[] {
         seatLetterOf(a.seat_no).localeCompare(seatLetterOf(b.seat_no)),
     );
 }
+
+/** Recompute the summary picks from the seats' current statuses. */
+export function computePicks(seats: SeatMapSeat[]): SeatMapCard["computed"] {
+  const available = seats.filter((s) => s.status === "available");
+  const prices = available.map((s) => s.price).filter((p) => Number.isFinite(p));
+  const pick = (pred: (s: SeatMapSeat) => boolean): SeatMapPick | null => {
+    let best: SeatMapSeat | null = null;
+    for (const s of available) {
+      if (!pred(s)) continue;
+      if (!best || s.price < best.price) best = s;
+    }
+    return best ? { seat_no: best.seat_no, price: best.price, position: best.position } : null;
+  };
+  return {
+    available: available.length,
+    min_price: prices.length > 0 ? Math.min(...prices) : null,
+    cheapest_overall: pick(() => true),
+    cheapest_window: pick((s) => s.position === "window"),
+    cheapest_aisle: pick((s) => s.position === "aisle"),
+  };
+}
+
+/**
+ * Phase 3: apply a successful hold to a card — the seat flips to held with
+ * its expiry, and the summary picks/available count recompute.
+ */
+export function applyHoldToCard(
+  card: SeatMapCard,
+  seatNo: string,
+  holdExpiresAt: string,
+): SeatMapCard {
+  const seats = card.seats.map((s) =>
+    s.seat_no === seatNo ? { ...s, status: "held" as const, hold_expires_at: holdExpiresAt } : s,
+  );
+  return { ...card, seats, computed: computePicks(seats) };
+}

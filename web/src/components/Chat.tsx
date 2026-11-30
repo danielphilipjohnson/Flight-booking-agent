@@ -140,7 +140,14 @@ export default function Chat({
                     </span>
                   )}
                 </div>
-                {m.role === "assistant" && m.card && <SeatMapCard card={m.card} />}
+                {m.role === "assistant" && m.card && (
+                  <SeatMapCard
+                    card={m.card}
+                    onSelectSeat={(seatNo) =>
+                      setInput(`hold seat ${seatNo} on ${m.card!.flight_no}`)
+                    }
+                  />
+                )}
                 <MessageMeta message={m} />
               </div>
               {m.toolTrace && m.toolTrace.length > 0 && (
