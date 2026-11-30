@@ -41,6 +41,8 @@ ok(prompt.includes("Never invent flight IDs"), "never-invent-IDs rule present");
 ok(prompt.includes("explicit confirmation"), "confirm-before-write rule present");
 ok(prompt.includes("session"), "session-identity rule present");
 ok(prompt.includes("baggage"), "out-of-scope honesty rule present");
+ok(prompt.includes("can't price them"), "child/infant fare refusal rule present (S8)");
+ok(prompt.includes("EUR") && prompt.includes("approximate"), "EUR-only currency rule with approximate conversion present (S56)");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const promptSource = await readFile(path.join(here, "..", "agent", "prompt.ts"), "utf8");
