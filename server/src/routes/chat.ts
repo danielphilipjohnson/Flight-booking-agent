@@ -10,6 +10,7 @@ import { sessions, type StoredMessage, type SessionDoc } from "../db/mongo.ts";
 import { titleFromUserMessage } from "../db/conversations.ts";
 import { routeBriefLoader } from "../db/routes.ts";
 import { createToolRegistry } from "../tools/registry.ts";
+import { evaluatePriceWatches, formatWatchAlerts } from "../tools/watches.ts";
 import { formatSse } from "./sse.ts";
 import { appendError, appendWarning } from "../logging.ts";
 import type { SummaryCache } from "../agent/context.ts";
@@ -50,11 +51,15 @@ async function loadChatContext(
     return null;
   }
   const routeBrief = await routeBriefLoader.load();
-  const systemPrompt = buildSystemPrompt({
-    now: new Date(),
-    routeBrief,
-    holdMinutes: config.holdMinutes,
-  });
+  // Price watches are evaluated when a turn starts (no push stack): fired
+  // watches are injected as a prompt section the model must surface first.
+  const watchAlerts = await evaluatePriceWatches(pgQueryable, session.user_ref).catch(() => []);
+  const systemPrompt =
+    buildSystemPrompt({
+      now: new Date(),
+      routeBrief,
+      holdMinutes: config.holdMinutes,
+    }) + formatWatchAlerts(watchAlerts);
   const registry = createToolRegistry(pgQueryable, { holdMinutes: config.holdMinutes });
   const persist = async (messages: StoredMessage[]) => {
     const set: Record<string, unknown> = { updated_at: new Date() };

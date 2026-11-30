@@ -39,7 +39,7 @@ const myBookings = async (userRef: string) =>
 const avaCountBaseline = (await myBookings("ava")).n;
 
 console.log("\n# registry shape");
-ok(registry.tools.length === 13, "13 tools registered (10 read + 3 write)");
+ok(registry.tools.length === 16, "16 tools registered (13 read + 3 write)");
 const writeTools = registry.tools.filter((t) => t.requiresConfirmation);
 ok(writeTools.map((t) => t.name).sort().join(",") === "cancel_booking,create_booking,hold_seat", "exactly the 3 write tools are confirm-gated");
 

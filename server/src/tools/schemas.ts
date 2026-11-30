@@ -106,6 +106,17 @@ export const getSeatMapInput = z.object({
   class: z.enum(["economy", "business"]).optional().describe("Restrict the map to one cabin"),
 });
 
+export const trackPriceInput = z.object({
+  origin: z.string().min(2).max(40).describe("IATA code or city name, e.g. LHR or London"),
+  destination: z.string().min(2).max(40).describe("IATA code or city name, e.g. LIS or Lisbon"),
+  threshold_eur: z.number().min(1).describe("Alert when the route's min available price drops to this EUR or below"),
+  month: z.string().regex(/^\d{4}-\d{2}$/, "ISO month YYYY-MM").optional().describe("Restrict the watch to one month; omit for any date"),
+});
+
+export const removePriceWatchInput = z.object({
+  watch_id: z.string().uuid(),
+});
+
 export const listMyBookingsInput = z.object({});
 
 export type SearchFlightsArgs = z.infer<typeof searchFlightsInput>;

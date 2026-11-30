@@ -73,3 +73,16 @@ CREATE TABLE IF NOT EXISTS booking_seat (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS booking_seat_active_unique
   ON booking_seat (flight_id, seat_no) WHERE active;
+
+-- Price watches (S51-S52): user-scoped route watches checked at chat-turn start.
+CREATE TABLE IF NOT EXISTS price_watch (
+  id            UUID PRIMARY KEY,
+  user_ref      TEXT NOT NULL REFERENCES app_user (user_ref),
+  origin        TEXT NOT NULL,
+  destination   TEXT NOT NULL,
+  month         TEXT,
+  threshold_eur NUMERIC(10, 2) NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  active        BOOLEAN NOT NULL DEFAULT TRUE
+);
+CREATE INDEX IF NOT EXISTS price_watch_user_idx ON price_watch (user_ref, active);
