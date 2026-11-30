@@ -25,6 +25,7 @@ import {
   getFlightDetailsInput,
   getSeatMapInput,
   listAvailableSeatsInput,
+  searchMultiCityInput,
   listMyBookingsInput,
   searchAnywhereInput,
   searchFlexiblePricesInput,
@@ -143,7 +144,8 @@ export interface PinnedOffer {
   arrives_at: string;
   base_price: number;
   on_time_pct: number;
-  leg?: PinnedLeg;
+  /** "outbound"/"return" for round trips; "leg1".."legN" for multi-city itineraries. */
+  leg?: string;
 }
 
 const pinnedBySession = new Map<string, PinnedOffer[]>();
@@ -167,7 +169,7 @@ export function clearPinnedOffers(sessionId: string): void {
   pinnedBySession.delete(sessionId);
 }
 
-function toPinned(rows: FlightRow[], leg: PinnedLeg = "outbound"): PinnedOffer[] {
+function toPinned(rows: FlightRow[], leg: string = "outbound"): PinnedOffer[] {
   return rows.map((r) => ({
     flight_id: String(r.id),
     flight_no: String(r.flight_no),
@@ -298,6 +300,125 @@ export function createFlightTools(db: Queryable): ToolDef[] {
             return_date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Return date for a round trip (ISO YYYY-MM-DD); omit for one-way" },
           },
           required: ["origin", "destination", "date"],
+        },
+      }),
+  };
+
+  const searchMultiCity: ToolDef = {
+    name: "search_multi_city",
+    description:
+      "Multi-city search: an ordered list of legs (origin, destination, date each), e.g. London->Paris on Dec 5, Paris->Barcelona on Dec 8. Returns per-leg flight options plus the combined total_from (sum of per-leg cheapest). A leg whose place is unknown or that has no service on its date is reported per-leg with an error/empty_leg — never silently dropped. An open-jaw trip (fly LGW->MAD, return CDG->LGW) is a 2-leg search. Use for round trips too when legs differ from search_flights' return_date shape.",
+    schema: searchMultiCityInput,
+    run: async (args, ctx) => {
+      const { legs } = searchMultiCityInput.parse(args) as {
+        legs: { origin: string; destination: string; date: string }[];
+      };
+      await releaseExpiredHolds(db);
+      const legResults: Record<string, unknown>[] = [];
+      const pinned: PinnedOffer[] = [];
+      let total = 0;
+      let allOk = true;
+      for (let i = 0; i < legs.length; i += 1) {
+        const leg = legs[i]!;
+        const originCodes = await resolveCodes(db, leg.origin);
+        const destinationCodes = await resolveCodes(db, leg.destination);
+        if (originCodes.length === 0 || destinationCodes.length === 0) {
+          const unresolved = [
+            ...(originCodes.length === 0 ? [`origin "${leg.origin}"`] : []),
+            ...(destinationCodes.length === 0 ? [`destination "${leg.destination}"`] : []),
+          ].join(" and ");
+          legResults.push({
+            leg: i + 1,
+            origin: leg.origin,
+            destination: leg.destination,
+            date: leg.date,
+            results: [],
+            error: `No airports match the ${unresolved}.`,
+          });
+          allOk = false;
+          continue;
+        }
+        const allOnRoute = await flightsBetween(db, originCodes, destinationCodes);
+        const rows = allOnRoute
+          .filter((r) => utcDay(r.departs_at) === leg.date)
+          .sort((a, b) => iso(a.departs_at).localeCompare(iso(b.departs_at)));
+        if (rows.length === 0) {
+          legResults.push({
+            leg: i + 1,
+            origin: originCodes[0],
+            destination: destinationCodes[0],
+            date: leg.date,
+            resolved: { origin: originCodes, destination: destinationCodes },
+            results: [],
+            ...(allOnRoute.length === 0
+              ? { error: `No route connects ${originCodes[0]} to ${destinationCodes[0]} in the network — suggest reordering the legs or a different destination.` }
+              : {
+                  empty_leg: true,
+                  note: "That route exists but has no service on this date — offer nearby dates or reorder the legs.",
+                }),
+          });
+          allOk = false;
+          continue;
+        }
+        const legPinned = toPinned(rows, `leg${i + 1}`);
+        pinned.push(...legPinned);
+        const legMin = Math.min(...rows.map((r) => Number(r.base_price)));
+        total += legMin;
+        legResults.push({
+          leg: i + 1,
+          origin: originCodes[0],
+          destination: destinationCodes[0],
+          date: leg.date,
+          resolved: { origin: originCodes, destination: destinationCodes },
+          min_price: legMin,
+          results: rows.map((r) => ({
+            flight_id: r.id,
+            flight_no: r.flight_no,
+            origin: r.origin,
+            destination: r.destination,
+            departs_at: iso(r.departs_at),
+            arrives_at: iso(r.arrives_at),
+            duration_minutes: durationMinutes(r.departs_at, r.arrives_at),
+            base_price: r.base_price,
+            on_time_pct: Number(r.on_time_pct ?? 95),
+          })),
+        });
+      }
+      if (ctx.sessionId) setPinnedOffers(ctx.sessionId, pinned);
+      return {
+        legs: legResults,
+        total_from: allOk ? Math.round(total * 100) / 100 : null,
+        ...(allOk
+          ? {}
+          : {
+              note: "One or more legs failed — see the per-leg error/empty_leg. Name the failing leg, suggest reordering or alternative dates; don't present a partial itinerary as complete.",
+            }),
+      };
+    },
+    toOllamaSchema: () =>
+      toolToOllamaSchema({
+        name: "search_multi_city",
+        description: searchMultiCity.description,
+        parameters: {
+          type: "object",
+          properties: {
+            legs: {
+              type: "array",
+              minItems: 2,
+              maxItems: 5,
+              items: {
+                type: "object",
+                properties: {
+                  origin: { type: "string", description: "IATA code or city name" },
+                  destination: { type: "string", description: "IATA code or city name" },
+                  date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "ISO date YYYY-MM-DD" },
+                },
+                required: ["origin", "destination", "date"],
+              },
+              description: "Ordered legs of the itinerary",
+            },
+          },
+          required: ["legs"],
         },
       }),
   };
@@ -871,6 +992,7 @@ export function createFlightTools(db: Queryable): ToolDef[] {
 
   return [
     searchFlights,
+    searchMultiCity,
     findFirstAvailableFlight,
     getFlightDetails,
     listAvailableSeats,
