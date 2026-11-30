@@ -117,6 +117,12 @@ export const removePriceWatchInput = z.object({
   watch_id: z.string().uuid(),
 });
 
+export const getPricePredictionInput = z.object({
+  origin: z.string().min(2).max(40).describe("IATA code or city name"),
+  destination: z.string().min(2).max(40).describe("IATA code or city name"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD").optional().describe("Target date whose weekday average is compared"),
+});
+
 export const listMyBookingsInput = z.object({});
 
 export type SearchFlightsArgs = z.infer<typeof searchFlightsInput>;

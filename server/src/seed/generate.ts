@@ -70,6 +70,15 @@ export interface BookingSeatRow {
   active: boolean;
 }
 
+export interface PriceHistoryRow {
+  origin: string;
+  destination: string;
+  /** YYYY-MM-DD */
+  date: string;
+  min_price: string;
+  recorded_at: Date;
+}
+
 export interface Dataset {
   airports: AirportRow[];
   airlines: AirlineRow[];
@@ -79,10 +88,15 @@ export interface Dataset {
   seats: SeatRow[];
   bookings: BookingRow[];
   bookingSeats: BookingSeatRow[];
+  priceHistory: PriceHistoryRow[];
   fingerprint: string;
   selloutFlightNo: string;
   demoHold: boolean;
 }
+
+/** Demo history: weekends run pricier than weekdays (S53/S54 heuristic fodder). */
+const WEEKDAY_PRICE_MULTIPLIER = [1.14, 1.0, 1.0, 1.0, 1.0, 1.12, 1.18];
+export const PRICE_HISTORY_DAYS = 28;
 
 export const DEMO_PIN = "4321";
 export const SEAT_ROWS = 12;
@@ -364,6 +378,26 @@ export function generateDataset(seed: number, options: GenerateOptions = {}): Da
     seat.status = spec.status === "confirmed" ? "booked" : "available";
   }
 
+  // Synthetic but deterministic demo price history: 28 days per route with a
+  // weekday pattern, so get_price_prediction has honest-looking data to cite.
+  const priceHistory: PriceHistoryRow[] = [];
+  for (const r of ROUTES) {
+    for (let offset = PRICE_HISTORY_DAYS; offset >= 1; offset -= 1) {
+      const day = new Date(seedDay.getTime() - offset * 86_400_000);
+      const dateStr = day.toISOString().slice(0, 10);
+      const histRng = substream(seed, `price-history:${r.from}->${r.to}:${dateStr}`);
+      const weekdayMult = WEEKDAY_PRICE_MULTIPLIER[day.getUTCDay()]!;
+      const minPrice = round2(r.basePrice * weekdayMult * (0.92 + histRng() * 0.16));
+      priceHistory.push({
+        origin: r.from,
+        destination: r.to,
+        date: dateStr,
+        min_price: minPrice,
+        recorded_at: new Date(day.getTime() + 86_399_000),
+      });
+    }
+  }
+
   const fingerprint = fingerprintOf({
     airports: AIRPORTS,
     airlines: AIRLINES,
@@ -404,6 +438,7 @@ export function generateDataset(seed: number, options: GenerateOptions = {}): Da
     users: USERS,
     flights,
     seats,
+    priceHistory,
     bookings,
     bookingSeats,
     fingerprint,

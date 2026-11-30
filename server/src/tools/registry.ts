@@ -2,6 +2,7 @@ import type { Queryable } from "../db/types.ts";
 import { createBookingTools } from "./bookings.ts";
 import { createFlightTools } from "./flights.ts";
 import { createWatchTools } from "./watches.ts";
+import { createPredictionTools } from "./predict.ts";
 import type { ToolContext, ToolDef } from "./schemas.ts";
 
 export interface ConfirmedOutcome {
@@ -24,7 +25,7 @@ export function createToolRegistry(
   db: Queryable,
   opts: { holdMinutes: number },
 ): ToolRegistry {
-  const tools = [...createFlightTools(db), ...createBookingTools(db, opts), ...createWatchTools(db)];
+  const tools = [...createFlightTools(db), ...createBookingTools(db, opts), ...createWatchTools(db), ...createPredictionTools(db)];
   return {
     tools,
     byName: (name) => tools.find((t) => t.name === name),
