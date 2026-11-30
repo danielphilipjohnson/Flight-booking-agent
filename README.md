@@ -17,7 +17,7 @@ flowchart LR
   api --> mongo[("MongoDB<br/>append-only sessions")]
   api --> ctx["Context manager<br/>window + ID-preserving compaction"]
   ctx --> ollama["Ollama (local LLM,<br/>tool calling)"]
-  api --> tools["Zod-validated tool layer<br/>7 tools, writes confirm-gated"]
+  api --> tools["Zod-validated tool layer<br/>18 tools (15 read + 3 writes), writes confirm-gated"]
   tools --> pg[("Postgres<br/>flights / seats / bookings<br/>FOR UPDATE + unique index")]
 ```
 
@@ -63,8 +63,8 @@ see [docs/flight-search-agent.md](docs/flight-search-agent.md).
 │       ├── routes/         # /api/health, /api/login, /api/conversations, /api/chat, /api/sessions/:id
 │       ├── tools/
 │       │   ├── schemas.ts  # Zod schemas + tool registry types
-│       │   └── flights.ts  # 9 read tools (search/round trips/price calendar/browse/
-│       │   │             # themes/filter/fare rules/seats/my bookings)
+│       │   └── flights.ts  # 11 read tools (search/round trips/multi-city/price
+│       │   │             # calendar/browse/themes/filter/fare rules/seats/my bookings)
 │       ├── seed/           # deterministic dataset generator + seed CLI + harness
 │       └── test/           # tools / prompt / loop / unit harnesses + fuzzers (no Docker)
 └── web/                    # Next.js UI: login -> conversations list -> chat
@@ -152,6 +152,7 @@ run the same invariants and randomized conversations against the real stack.
 | 3. Booking + transactions | hold/create/cancel, `FOR UPDATE`, confirm gate, concurrency test | Two parallel booking attempts → exactly one wins (PR #7, merged) |
 | 4. Hardening + evals | Malformed-arg retry, iteration cap, sliding-window + ID-preserving compaction, 13-scenario eval suite, token/latency stats | Eval suite passes; "book without asking" is refused (this PR) |
 | 5. Portfolio polish | SSE streaming chat, architecture diagram, concurrency write-up, demo script | Reviewer clones, `compose up`, books a seat in <10 min (this PR; recording is a manual step — see docs/DEMO.md) |
+| 6. Backlog scenarios (shopping & search) | Multi-city itineraries (`search_multi_city`), compare-offers Markdown table, price watches (`track_price`/`list_price_watches`/`remove_price_watch` + chat-turn-start alerts), price prediction (`get_price_prediction` over seeded demo history), seat-map card Phases 1–4, honest dataset rules (child fares, EUR-only) | All of docs/scoping/shopping-search-scenarios.md S8, S19–S23, S47–S54, S56 shipped; S55/S35/S36 explicitly deferred (PRs #58–#64, merged) |
 
 ## API contract (stub)
 
@@ -182,8 +183,13 @@ Agent errors and warnings are appended as JSON lines to `logs/agent-errors.log`
 | `search_flexible_prices` | `origin`, `destination`, `from_date`, `days?` (≤14), `class?` | Per-day cheapest prices + `cheapest_day` |
 | `search_anywhere` | `origin`, `from_date?`, `days?`, `max_price?` | Up to 10 destinations, cheapest-economy order |
 | `search_inspiration` | `origin`, `theme`, `from_date?`, `days?`, `max_price?` | Theme-matched destinations, price-ranked |
-| `filter_offers` | `max_price?`, `depart_after?`, `depart_before?`, `sort?`, `leg?` | Filtered + re-sorted last search (leg targets a round-trip leg, default outbound), no re-query |
+| `filter_offers` | `max_price?`, `depart_after?`, `depart_before?`, `sort?`, `leg?` | Filtered + re-sorted last search (leg targets a round-trip leg or a multi-city leg, default outbound), no re-query |
 | `list_my_bookings` | — (session identity injected) | `{ bookings: [...] }`, cancelled excluded by SQL |
+| `search_multi_city` | `legs[2..5]` of `{origin, destination, date}` | Ordered per-leg results with per-leg `min_price` and pinned offers; S21-shaped errors (unknown place per leg, `empty_leg` when no service that date, "No route connects" per leg); `total_from` sums leg cheapest, nulled when any leg fails |
+| `track_price` | `origin`, `destination`, `threshold_eur`, `month?` | Creates a row in `price_watch` (session-scoped); reports the route's current min and whether it is already at/below threshold |
+| `list_price_watches` | — | This session's active watches with `current_min` and a `triggered` flag |
+| `remove_price_watch` | `watch_id` | Deletes a watch; ownership enforced in SQL. Fired watches are also injected into the prompt at chat-turn start as price-watch alerts |
+| `get_price_prediction` | `origin`, `destination`, `date?` | Verdict over the seeded 28-day demo `price_history` per route (min/avg/max, per-weekday averages, weekend vs weekday), explicitly labelled `heuristic: true` — verdicts are `book_now` / `pricier_day` / `no_strong_signal` |
 
 Write tools (`hold_seat`, `create_booking`, `cancel_booking`) are confirm-gated: the
 agent loop never executes them — it returns a `pendingConfirmation`, the UI shows a
