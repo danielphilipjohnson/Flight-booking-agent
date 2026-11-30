@@ -23,6 +23,7 @@ export function insertDataset(db: DatabaseSync, d: Dataset): void {
   const insSeat = db.prepare("INSERT INTO seat (flight_id, seat_no, class, fare_brand, price, status, hold_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const insBooking = db.prepare("INSERT INTO booking (id, user_ref, status, passenger_name, created_at, hold_expires_at) VALUES (?, ?, ?, ?, ?, ?)");
   const insBs = db.prepare("INSERT INTO booking_seat (booking_id, flight_id, seat_no, active) VALUES (?, ?, ?, ?)");
+  const insPh = db.prepare("INSERT INTO price_history (origin, destination, date, min_price, recorded_at) VALUES (?, ?, ?, ?, ?)");
   for (const a of d.airlines) insAirline.run(a.code, a.name);
   for (const r of d.fareRules) insFareRule.run(r.brand, r.carry_on ? 1 : 0, r.checked_bags, r.refundable ? 1 : 0, r.changeable ? 1 : 0, r.change_fee);
   for (const a of d.airports) insAirport.run(a.iata, a.name, a.city, a.country, a.tags);
@@ -31,6 +32,7 @@ export function insertDataset(db: DatabaseSync, d: Dataset): void {
   for (const s of d.seats) insSeat.run(s.flight_id, s.seat_no, s.class, s.fare_brand, s.price, s.status, s.hold_expires_at?.toISOString() ?? null);
   for (const b of d.bookings) insBooking.run(b.id, b.user_ref, b.status, b.passenger_name, b.created_at.toISOString(), b.hold_expires_at?.toISOString() ?? null);
   for (const bs of d.bookingSeats) insBs.run(bs.booking_id, bs.flight_id, bs.seat_no, bs.active ? 1 : 0);
+  for (const p of d.priceHistory) insPh.run(p.origin, p.destination, p.date, p.min_price, p.recorded_at.toISOString());
 }
 
 export function sqliteDb(data: Dataset, schemaSql: string): DatabaseSync {

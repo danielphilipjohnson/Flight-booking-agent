@@ -3,6 +3,7 @@ import { FIXED_NOW, loadSchemaSql, seededQueryable, sqliteDb, toQueryable } from
 import { generateDataset, uuidFor } from "../seed/generate.ts";
 import { createFlightTools, pinnedOfferCount, releaseExpiredHolds } from "../tools/flights.ts";
 import { createWatchTools, evaluatePriceWatches } from "../tools/watches.ts";
+import { createPredictionTools } from "../tools/predict.ts";
 import {
   findFirstAvailableFlightInput,
   searchFlightsInput,
@@ -17,7 +18,7 @@ function ok(condition: boolean, label: string): void {
 }
 
 const { data, q } = await seededQueryable();
-const tools: ToolDef[] = [...createFlightTools(q), ...createWatchTools(q)];
+const tools: ToolDef[] = [...createFlightTools(q), ...createWatchTools(q), ...createPredictionTools(q)];
 const byName = (name: string) => tools.find((t) => t.name === name)!;
 const ctx = { userRef: "ava" };
 
@@ -216,6 +217,37 @@ const afterRemove = (await byName("list_price_watches").run({} as never, avaWatc
 ok(afterRemove.watches.length === 1, "removed watch disappears from the active list");
 const alertsAfter = await evaluatePriceWatches(q, "ava");
 ok(alertsAfter.length === 0, "no fired watches after removal");
+console.log("\n# get_price_prediction (S53-S54)");
+const pred = (await byName("get_price_prediction").run(
+  { origin: "LHR", destination: "Lisbon" } as never,
+  ctx,
+)) as {
+  origin: string;
+  destination: string;
+  target_date: string | null;
+  window: { days: number; from: string; to: string };
+  stats: { min: number; avg: number; max: number; weekday_avg: Record<string, number>; weekend_avg: number; weekday_only_avg: number };
+  current_min: number | null;
+  prediction: { verdict: string; heuristic: boolean; reasoning: string };
+  note: string;
+};
+ok(pred.origin === "LHR" && pred.destination === "LIS", "prediction resolves city names to codes");
+ok(pred.window.days === 28, "28 days of seeded demo history per route");
+ok(pred.stats.min <= pred.stats.avg && pred.stats.avg <= pred.stats.max, "stats min <= avg <= max");
+ok(typeof pred.stats.weekday_avg.Fri === "number" && typeof pred.stats.weekday_avg.Sat === "number", "weekday averages present (S54)");
+ok(pred.stats.weekend_avg > pred.stats.weekday_only_avg, "seeded weekday pattern: weekends pricier than weekdays");
+ok(pred.prediction.heuristic === true && pred.note.includes("heuristic"), "verdict explicitly labelled a heuristic over demo history");
+ok(["book_now", "pricier_day", "no_strong_signal"].includes(pred.prediction.verdict), "verdict is one of the three honest outcomes");
+const predTarget = (await byName("get_price_prediction").run(
+  { origin: "LHR", destination: "LIS", date: "2026-11-28" } as never,
+  ctx,
+)) as typeof pred;
+ok(predTarget.target_date === "2026-11-28", "target date echoed");
+const predBad = (await byName("get_price_prediction").run(
+  { origin: "LHR", destination: "Tokyo" } as never,
+  ctx,
+)) as { error?: string };
+ok(typeof predBad.error === "string" && predBad.error.includes("Tokyo"), "unknown place -> clean error");
 
 console.log("\n# list_my_bookings (session-scoped)");
 const avaBookings = (await byName("list_my_bookings").run({} as never, { userRef: "ava" })) as { bookings: { seat_no: string; flight_no: string; status: string }[] };

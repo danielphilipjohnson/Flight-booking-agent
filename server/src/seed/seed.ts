@@ -19,6 +19,24 @@ const MIGRATIONS: string[] = [
   "ALTER TABLE flight ADD COLUMN IF NOT EXISTS airline_code TEXT NOT NULL DEFAULT 'FF'",
   "ALTER TABLE flight ADD COLUMN IF NOT EXISTS on_time_pct NUMERIC(5, 2) NOT NULL DEFAULT 95.00",
   "ALTER TABLE seat ADD COLUMN IF NOT EXISTS fare_brand TEXT NOT NULL DEFAULT 'standard'",
+  `CREATE TABLE IF NOT EXISTS price_watch (
+     id UUID PRIMARY KEY,
+     user_ref TEXT NOT NULL REFERENCES app_user (user_ref),
+     origin TEXT NOT NULL,
+     destination TEXT NOT NULL,
+     month TEXT,
+     threshold_eur NUMERIC(10, 2) NOT NULL,
+     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     active BOOLEAN NOT NULL DEFAULT TRUE
+   )`,
+  `CREATE TABLE IF NOT EXISTS price_history (
+     origin TEXT NOT NULL,
+     destination TEXT NOT NULL,
+     date DATE NOT NULL,
+     min_price NUMERIC(10, 2) NOT NULL,
+     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     PRIMARY KEY (origin, destination, date)
+   )`,
 ];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -140,7 +158,7 @@ async function writeToPostgres(data: Dataset): Promise<void> {
     }
     await client.query("BEGIN");
     await client.query(
-      "TRUNCATE booking_seat, booking, seat, flight, app_user, airline, airport, fare_rule RESTART IDENTITY CASCADE",
+      "TRUNCATE booking_seat, booking, seat, flight, app_user, airline, airport, fare_rule, price_watch, price_history RESTART IDENTITY CASCADE",
     );
     for (const rows of chunk(data.airports, 100)) {
       await insertChunk(client, "airport", ["iata", "name", "city", "country", "tags"], rows.map((a) => [a.iata, a.name, a.city, a.country, a.tags]));
@@ -176,6 +194,14 @@ async function writeToPostgres(data: Dataset): Promise<void> {
         "booking",
         ["id", "user_ref", "status", "passenger_name", "created_at", "hold_expires_at"],
         rows.map((b) => [b.id, b.user_ref, b.status, b.passenger_name, b.created_at, b.hold_expires_at]),
+      );
+    }
+    for (const rows of chunk(data.priceHistory, 500)) {
+      await insertChunk(
+        client,
+        "price_history",
+        ["origin", "destination", "date", "min_price", "recorded_at"],
+        rows.map((p) => [p.origin, p.destination, p.date, p.min_price, p.recorded_at]),
       );
     }
     for (const rows of chunk(data.bookingSeats, 100)) {

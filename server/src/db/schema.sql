@@ -86,3 +86,13 @@ CREATE TABLE IF NOT EXISTS price_watch (
   active        BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE INDEX IF NOT EXISTS price_watch_user_idx ON price_watch (user_ref, active);
+-- Demo price history per route (S53-S54): synthetic, deterministic, seeded.
+CREATE TABLE IF NOT EXISTS price_history (
+  origin        TEXT NOT NULL,
+  destination   TEXT NOT NULL,
+  date          DATE NOT NULL,
+  min_price     NUMERIC(10, 2) NOT NULL,
+  recorded_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (origin, destination, date)
+);
+CREATE INDEX IF NOT EXISTS price_history_route_idx ON price_history (origin, destination, date);

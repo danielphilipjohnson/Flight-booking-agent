@@ -4,6 +4,7 @@ import { addDays, dateWindow, hhmmUtc, isoDay, parseHhmm, parseIsoDate } from ".
 import { createFlightTools } from "../tools/flights.ts";
 import { buildSeatMap, seatLetter, seatPosition, seatRow } from "../tools/seatMap.ts";
 import { formatWatchAlerts, watchFires, type WatchRow } from "../tools/watches.ts";
+import { predictFromHistory, type HistoryPoint } from "../tools/predict.ts";
 import { searchFlightsInput, searchFlexiblePricesInput, searchAnywhereInput, searchInspirationInput, filterOffersInput, getFlightDetailsInput, getSeatMapInput } from "../tools/schemas.ts";
 import type { ToolDef } from "../tools/schemas.ts";
 
@@ -138,5 +139,26 @@ ok(watchFires(watch, null) === false, "no availability -> no fire, no crash");
 ok(formatWatchAlerts([]) === "", "no alerts -> empty prompt section");
 const alertText = formatWatchAlerts([{ watch, current_min: 68.54 }]);
 ok(alertText.includes("Price-watch alerts") && alertText.includes("LHR → LIS") && alertText.includes("2026-12") && alertText.includes("€68.54") && alertText.includes("€80.00"), "alert section names route, month, current min and threshold");
+console.log("\n# price prediction heuristic (pure, S53-S54)");
+// 28 synthetic days: weekdays 100, Fri 112, Sat 118, Sun 114 (2026-11-01 is a Sunday)
+const histPoints: HistoryPoint[] = [];
+for (let i = 0; i < 28; i++) {
+  const d = new Date(Date.UTC(2026, 10, 1 + i));
+  const wd = d.getUTCDay();
+  const price = wd === 5 ? 112 : wd === 6 ? 118 : wd === 0 ? 114 : 100;
+  histPoints.push({ date: d.toISOString().slice(0, 10), min_price: price, weekday: wd });
+}
+const avg = histPoints.reduce((a, p) => a + p.min_price, 0) / histPoints.length;
+ok(Math.abs(avg - 106.29) < 0.1, `synthetic average ~106.29 (got ${avg.toFixed(2)})`);
+const bookNow = predictFromHistory(histPoints, { currentMin: 90 });
+ok(bookNow.stats !== null && bookNow.prediction?.verdict === "book_now", "current min 5%+ below average -> book_now");
+ok(bookNow.prediction!.heuristic === true && bookNow.prediction!.reasoning.includes("€90.00"), "verdict labelled heuristic with the numbers cited");
+const sat = predictFromHistory(histPoints, { targetDate: "2026-11-28", currentMin: 110 });
+ok(sat.prediction?.verdict === "pricier_day" && sat.prediction.reasoning.includes("Sat"), "Saturday target flags pricier_day with weekday cited");
+const mon = predictFromHistory(histPoints, { targetDate: "2026-11-30", currentMin: 110 });
+ok(mon.prediction?.verdict === "no_strong_signal", "plain weekday target -> no_strong_signal");
+const empty = predictFromHistory([], { currentMin: 100 });
+ok(empty.stats === null && empty.prediction === null, "empty history -> nulls, no crash");
+ok(bookNow.stats!.weekend_avg > bookNow.stats!.weekday_only_avg, "weekend average exceeds weekday average in stats");
 
 console.log(`\nall ${passed} unit checks passed`);
