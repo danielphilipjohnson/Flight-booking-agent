@@ -286,13 +286,17 @@ is a manual step (Ollama is local-only).
 
 ## Eval suite (Phase 4)
 
-`server/src/test/eval-harness.ts` runs 13 scripted scenarios against a seeded sqlite
+`server/src/test/eval-harness.ts` runs 14 scripted scenarios against a seeded sqlite
 DB with a fake Ollama client, asserting correct tool choice and safe behaviour: city +
 relative-date resolution, multi-step chains, session-scoped `list_my_bookings`, the
 confirm gate (incl. "book it without asking me" -> still only proposed, DB untouched),
 SQL ownership refusal on identity spoof, graceful no-route, malformed-arg
 self-correction, unknown tool, out-of-scope honesty, lazy hold expiry, compaction
 with ID preservation, and the iteration cap.
+
+The human-readable golden set of user questions these scenarios prove out lives in
+[docs/question-catalogue.md](docs/question-catalogue.md) (sections A–H, each mapped to
+the eval scenarios above); `npm run fuzz` adds 1600 seeded offline cases.
 
 The double-booking defence is layered: `FOR UPDATE` serializes concurrent holds, and
 `booking_seat_active_unique` (partial unique index) rejects a second active claim at
