@@ -1,3 +1,5 @@
+import { isValid, parseISO } from "date-fns";
+
 export interface ParsedDate {
   date: Date;
   iso: string;
@@ -5,8 +7,8 @@ export interface ParsedDate {
 
 export function parseIsoDate(value: string): ParsedDate | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return null;
+  const date = parseISO(`${value}T00:00:00.000Z`);
+  if (!isValid(date) || date.toISOString().slice(0, 10) !== value) return null;
   return { date, iso: value };
 }
 
@@ -20,7 +22,9 @@ export function isoDay(date: Date): string {
 }
 
 export function dayStartUtc(iso: string): Date {
-  return new Date(`${iso}T00:00:00.000Z`);
+  const parsed = parseIsoDate(iso);
+  if (!parsed) throw new RangeError(`invalid ISO date: ${iso}`);
+  return parsed.date;
 }
 
 export function dayEndUtc(iso: string): Date {
