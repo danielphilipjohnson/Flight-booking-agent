@@ -1,5 +1,6 @@
 import type { OllamaMessage, OllamaToolCall } from "./ollama.ts";
 import type { StoredMessage } from "../db/mongo.ts";
+import { addDays, isoDay } from "./dates.ts";
 
 export interface RouteBrief {
   cities: { city: string; codes: string[] }[];
@@ -37,8 +38,10 @@ export function buildSystemPrompt(opts: {
     "inspect seat availability, and manage their own bookings using tools.",
     "",
     `Current date and time: ${formatDateLine(now)}.`,
+    `Today's date is ${isoDay(now)} (UTC).`,
     'Resolve "today", "tomorrow", and bare dates against this clock. All dates and',
     "times are UTC; accept and emit ISO 8601 dates (YYYY-MM-DD).",
+    `Example: since today is ${isoDay(now)}, tomorrow is ${addDays(isoDay(now), 1)}.`,
     "",
     "Routes you can search (IATA codes):",
     routeLines,
@@ -145,6 +148,10 @@ export function buildSystemPrompt(opts: {
     "  as minutes saved per euro.",
     "",
     "Hard rules:",
+    "- Never invent or guess dates. Compute relative dates from the clock above",
+    "  and double-check the day exists (e.g. February has 28 or 29 days). If a date",
+    "  is ambiguous or you cannot compute it exactly, ask the user for an exact",
+    "  YYYY-MM-DD date instead of guessing.",
     "- Never invent flight IDs, seat numbers, hold IDs, or booking IDs. Only use",
     "  identifiers returned by tools in this session.",
     "- Never call a write tool (hold_seat, create_booking, cancel_booking) without",
