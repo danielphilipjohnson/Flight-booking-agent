@@ -167,7 +167,13 @@ export function assembleChat(chunks: Iterable<ChatChunk>): ChatResult {
       if (entry.argsObject) {
         args = entry.argsObject;
       } else if (entry.argsJson.trim()) {
-        args = JSON.parse(entry.argsJson) as Record<string, unknown>;
+        try {
+          args = JSON.parse(entry.argsJson) as Record<string, unknown>;
+        } catch {
+          // A truncated/malformed fragment must not kill the whole turn;
+          // zod validation downstream rejects the empty args cleanly.
+          args = {};
+        }
       }
       return {
         id: entry.id || `call_${position}`,

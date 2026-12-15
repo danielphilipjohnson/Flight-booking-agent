@@ -717,7 +717,7 @@ export function createFlightTools(db: Queryable): ToolDef[] {
         .sort((a, b) => a.date.localeCompare(b.date));
       return {
         days: days_,
-        cheapest_day: days_.reduce((a, b) => (a.min_price_per_person <= b.min_price_per_person ? a : b)),
+        cheapest_day: days_.length > 0 ? days_.reduce((a, b) => (a.min_price_per_person <= b.min_price_per_person ? a : b)) : null,
         searched,
       };
     },

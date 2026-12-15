@@ -1,6 +1,18 @@
 import { z } from "zod";
 import type { OllamaToolSchema } from "../agent/ollama.ts";
-import { parseHhmm } from "../agent/dates.ts";
+import { parseHhmm, parseIsoDate } from "../agent/dates.ts";
+
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD")
+  .refine((v) => parseIsoDate(v) !== null, () => ({
+    message: `must be a real calendar date YYYY-MM-DD (today is ${new Date().toISOString().slice(0, 10)} UTC)`,
+  }));
+
+const isoMonth = z
+  .string()
+  .regex(/^\d{4}-\d{2}$/, "ISO month YYYY-MM")
+  .refine((v) => Number(v.slice(5, 7)) >= 1 && Number(v.slice(5, 7)) <= 12, "month must be 01-12");
 
 export interface ToolContext {
   userRef: string;
@@ -26,10 +38,8 @@ export interface ToolDef {
 export const searchFlightsInput = z.object({
   origin: z.string().min(2).max(40).describe("IATA code or city name, e.g. LHR or London"),
   destination: z.string().min(2).max(40).describe("IATA code or city name, e.g. LIS or Lisbon"),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD"),
-  return_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD")
+  date: isoDate,
+  return_date: isoDate
     .optional()
     .describe("Return date for a round trip; the tool also searches the reversed route on that day"),
 });
@@ -37,14 +47,14 @@ export const searchFlightsInput = z.object({
 export const searchFlexiblePricesInput = z.object({
   origin: z.string().min(2).max(40),
   destination: z.string().min(2).max(40),
-  from_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD"),
+  from_date: isoDate,
   days: z.number().int().min(1).max(14).optional().describe("Window length in days, default 7"),
   class: z.enum(["economy", "business"]).optional(),
 });
 
 export const searchAnywhereInput = z.object({
   origin: z.string().min(2).max(40),
-  from_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD").optional(),
+  from_date: isoDate.optional(),
   days: z.number().int().min(1).max(14).optional().describe("Window length in days, default 14"),
   max_price: z.number().min(0).optional().describe("Per-person price ceiling in EUR"),
 });
@@ -74,19 +84,13 @@ export const findFirstAvailableFlightInput = z.object({
     .max(40)
     .optional()
     .describe("IATA code or city name; omit together with origin to search every route"),
-  month: z
-    .string()
-    .regex(/^\d{4}-\d{2}$/, "ISO month YYYY-MM")
+  month: isoMonth
     .optional()
     .describe("Month to search, e.g. 2026-11; defaults to the current UTC month"),
-  from_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD")
+  from_date: isoDate
     .optional()
     .describe("Start of an explicit date range"),
-  to_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD")
+  to_date: isoDate
     .optional()
     .describe("End of an explicit date range, inclusive"),
   class: z.enum(["economy", "business"]).optional(),
@@ -110,7 +114,7 @@ export const trackPriceInput = z.object({
   origin: z.string().min(2).max(40).describe("IATA code or city name, e.g. LHR or London"),
   destination: z.string().min(2).max(40).describe("IATA code or city name, e.g. LIS or Lisbon"),
   threshold_eur: z.number().min(1).describe("Alert when the route's min available price drops to this EUR or below"),
-  month: z.string().regex(/^\d{4}-\d{2}$/, "ISO month YYYY-MM").optional().describe("Restrict the watch to one month; omit for any date"),
+  month: isoMonth.optional().describe("Restrict the watch to one month; omit for any date"),
 });
 
 export const removePriceWatchInput = z.object({
@@ -120,7 +124,7 @@ export const removePriceWatchInput = z.object({
 export const getPricePredictionInput = z.object({
   origin: z.string().min(2).max(40).describe("IATA code or city name"),
   destination: z.string().min(2).max(40).describe("IATA code or city name"),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD").optional().describe("Target date whose weekday average is compared"),
+  date: isoDate.optional().describe("Target date whose weekday average is compared"),
 });
 
 export const searchMultiCityInput = z.object({
@@ -129,7 +133,7 @@ export const searchMultiCityInput = z.object({
       z.object({
         origin: z.string().min(2).max(40).describe("IATA code or city name"),
         destination: z.string().min(2).max(40).describe("IATA code or city name"),
-        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "ISO date YYYY-MM-DD"),
+        date: isoDate,
       }),
     )
     .min(2)

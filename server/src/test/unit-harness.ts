@@ -159,7 +159,7 @@ const mon = predictFromHistory(histPoints, { targetDate: "2026-11-30", currentMi
 ok(mon.prediction?.verdict === "no_strong_signal", "plain weekday target -> no_strong_signal");
 const empty = predictFromHistory([], { currentMin: 100 });
 ok(empty.stats === null && empty.prediction === null, "empty history -> nulls, no crash");
-ok(bookNow.stats!.weekend_avg > bookNow.stats!.weekday_only_avg, "weekend average exceeds weekday average in stats");
+ok(bookNow.stats!.weekend_avg! > bookNow.stats!.weekday_only_avg!, "weekend average exceeds weekday average in stats");
 console.log("\n# computePairs — 'for 2 together' (Phase 4)");
 const pairSeat = (seat_no: string, price: number, status: SeatMapSeat["status"] = "available"): SeatMapSeat => ({
   seat_no,

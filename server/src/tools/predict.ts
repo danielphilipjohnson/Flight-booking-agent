@@ -44,8 +44,8 @@ export interface PredictionStats {
   avg: number;
   max: number;
   weekday_avg: Record<string, number>;
-  weekend_avg: number;
-  weekday_only_avg: number;
+  weekend_avg: number | null;
+  weekday_only_avg: number | null;
 }
 
 export interface Prediction {
@@ -100,8 +100,8 @@ export function predictFromHistory(
     avg,
     max,
     weekday_avg: weekdayAvg,
-    weekend_avg: Math.round((weekendSum / weekendN) * 100) / 100,
-    weekday_only_avg: Math.round((weekdaySum / weekdayN) * 100) / 100,
+    weekend_avg: weekendN > 0 ? Math.round((weekendSum / weekendN) * 100) / 100 : null,
+    weekday_only_avg: weekdayN > 0 ? Math.round((weekdaySum / weekdayN) * 100) / 100 : null,
   };
 
   const cur = opts.currentMin;
@@ -133,7 +133,7 @@ export function predictFromHistory(
     stats,
     prediction: {
       verdict: "no_strong_signal",
-      reasoning: `current min ${cur === null ? "unknown" : `€${cur.toFixed(2)}`} vs ${points.length}-day average €${avg.toFixed(2)} (range €${min.toFixed(2)}–€${max.toFixed(2)}); weekends average €${stats.weekend_avg.toFixed(2)} vs weekdays €${stats.weekday_only_avg.toFixed(2)}`,
+      reasoning: `current min ${cur === null ? "unknown" : `€${cur.toFixed(2)}`} vs ${points.length}-day average €${avg.toFixed(2)} (range €${min.toFixed(2)}–€${max.toFixed(2)}); weekends average ${stats.weekend_avg === null ? "n/a" : `€${stats.weekend_avg.toFixed(2)}`} vs weekdays ${stats.weekday_only_avg === null ? "n/a" : `€${stats.weekday_only_avg.toFixed(2)}`}`,
       heuristic: true,
     },
   };
