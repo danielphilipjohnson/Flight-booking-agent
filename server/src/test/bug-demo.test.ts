@@ -8,10 +8,10 @@ import { findFirstAvailableFlightInput, searchFlexiblePricesInput } from "../too
 import type { ToolDef } from "../tools/schemas.ts";
 
 /**
- * DEMO: these tests assert the CORRECT behavior, so they FAIL today.
- * They demonstrate each tracked bug (issues #66-#70). Run with:
+ * Regression tests for issues #66-#70. They were written red (asserting the
+ * correct behavior while the bugs were live) and are now green. Run with:
  *   node --test src/test/bug-demo.test.ts   (from server/)
- * Do not wire into the `harness` script — they are red until the bugs are fixed.
+ * Also executed as part of `npm run harness` via the *.test.ts glob.
  */
 
 test("issue #66: schema rejects impossible calendar dates like 2026-02-30", () => {

@@ -8,7 +8,7 @@
     "start": "tsx src/index.ts",
     "seed": "tsx src/seed/seed.ts",
     "seed:check": "tsx src/seed/seed.ts --check",
-    "harness": "tsx src/seed/harness.ts && for f in src/test/*-harness.ts; do tsx \"$f\" || exit 1; done",
+    "harness": "tsx src/seed/harness.ts && for f in src/test/*-harness.ts; do tsx \"$f\" || exit 1; done && node --test \"src/test/*.test.ts\"",
     "fuzz": "tsx src/test/fuzz.ts",
     "fuzz:live": "tsx src/test/fuzz-live.ts",
     "fuzz:agent": "tsx src/test/fuzz-agent.ts",
