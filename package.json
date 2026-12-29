@@ -13,10 +13,20 @@
     "seed": "npm run seed --workspace server",
     "seed:check": "npm run seed:check --workspace server",
     "test": "npm run harness --workspace server && npm run test --workspace web",
+    "test:vitest": "vitest run",
+    "lint": "eslint .",
+    "mutation": "npm run mutation --workspace server",
     "typecheck": "npm run typecheck --workspace server && npm run typecheck --workspace web",
     "fuzz": "npm run fuzz --workspace server",
     "fuzz:live": "npm run fuzz:live --workspace server",
     "fuzz:agent": "npm run fuzz:agent --workspace server"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22.18"
